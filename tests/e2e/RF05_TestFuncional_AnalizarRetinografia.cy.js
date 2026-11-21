@@ -1,12 +1,12 @@
-/** RF-05: flujo real de análisis CNN, solo para una instalación de pruebas aislada. */
+/** RF-05: flujo real de CNN. En Azure exige autorización explícita porque guarda un análisis. */
 describe('RF-05: analizar retinografía', () => {
     beforeEach(() => {
-        cy.env(['RF05_TEST_DATA_OK', 'MED_EMAIL', 'MED_PASSWORD', 'RF05_PATIENT_DNI']).then(env => {
+        cy.env(['RF05_TEST_DATA_OK', 'RF05_ALLOW_PRODUCTION', 'MED_EMAIL', 'MED_PASSWORD', 'RF05_PATIENT_DNI']).then(env => {
             if (String(env.RF05_TEST_DATA_OK) !== '1' || !env.MED_EMAIL || !env.MED_PASSWORD || !/^\d{8}$/.test(String(env.RF05_PATIENT_DNI || ''))) {
-                throw new Error('Configure RF05_TEST_DATA_OK=1, MED_EMAIL, MED_PASSWORD y RF05_PATIENT_DNI en un entorno aislado.');
+                throw new Error('Configure RF05_TEST_DATA_OK=1, MED_EMAIL, MED_PASSWORD y RF05_PATIENT_DNI de pruebas.');
             }
-            if (new URL(Cypress.config('baseUrl')).hostname.endsWith('.azurewebsites.net')) {
-                throw new Error('RF-05 crea un análisis: use una instalación aislada de pruebas.');
+            if (new URL(Cypress.config('baseUrl')).hostname.endsWith('.azurewebsites.net') && String(env.RF05_ALLOW_PRODUCTION) !== '1') {
+                throw new Error('RF-05 crea un análisis en Azure: defina RF05_ALLOW_PRODUCTION=1 solo con autorización explícita.');
             }
             cy.visit('/views/auth/login.php');
             cy.get('#email').type(env.MED_EMAIL);
@@ -49,7 +49,8 @@ describe('RF-05: analizar retinografía', () => {
         cy.get('#validate-btn').click();
         cy.wait('@validar').then(({ response }) => {
             expect(response.statusCode).to.eq(200);
-            expect(response.body.data.validacion.es_retinografia && response.body.data.validacion.es_evaluable).to.eq(false);
+            expect(response.body.data.validacion.es_retinografia, 'la imagen no retinal se rechaza').to.eq(false);
+            expect(response.body.data.validacion.es_evaluable, 'la imagen rechazada no se clasifica').to.eq(false);
         });
         cy.get('#resultado-validacion-cnn').should('have.class', 'rechazada');
         cy.get('#analysis-section').should('not.be.visible');

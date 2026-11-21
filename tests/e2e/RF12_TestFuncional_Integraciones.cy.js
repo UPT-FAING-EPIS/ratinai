@@ -1,8 +1,8 @@
 describe('RF-12: almacenamiento institucional', () => {
     it('muestra la conexión y permite reintentar una sincronización fallida', () => {
-        cy.env(['ADM_EMAIL', 'ADM_PASSWORD', 'RF12_ESTABLISHMENT_ID', 'RF12_SYNC_ID']).then(({ ADM_EMAIL: email, ADM_PASSWORD: password, RF12_ESTABLISHMENT_ID: establishment, RF12_SYNC_ID: sync }) => {
-            if (!email || !password || !establishment || !sync) {
-                throw new Error('Defina ADM_EMAIL, ADM_PASSWORD, RF12_ESTABLISHMENT_ID y RF12_SYNC_ID de pruebas.');
+        cy.env(['ADM_EMAIL', 'ADM_PASSWORD']).then(({ ADM_EMAIL: email, ADM_PASSWORD: password }) => {
+            if (!email || !password) {
+                throw new Error('Defina ADM_EMAIL y ADM_PASSWORD de pruebas.');
             }
             cy.visit('/views/auth/login.php');
             cy.get('#email').type(email);
@@ -14,16 +14,25 @@ describe('RF-12: almacenamiento institucional', () => {
             cy.intercept('POST', '**/IntegracionController.php?action=reintentar', {
                 success: true, mensaje: 'Informe sincronizado correctamente.',
             }).as('reintento');
-            cy.visit(`/views/admin/integraciones.php?establecimiento=${establishment}`);
+            cy.visit('/views/admin/integraciones.php');
             cy.contains('h1', 'Almacenamiento de informes').should('be.visible');
             cy.contains('Sincronizaciones de informes').should('be.visible');
+            cy.get('#establecimiento option:selected').invoke('val').should('match', /^\d+$/);
             cy.clock();
             cy.get('#probar-conexion').click();
             cy.wait('@conexion');
             cy.get('#toast').should('contain.text', 'Conexión correcta');
-            cy.get(`.reintentar[data-id="${sync}"]`).click();
-            cy.wait('@reintento').its('request.body').then(body => {
-                expect(JSON.stringify(body)).to.include(String(sync));
+            cy.get('tbody').then($tbody => {
+                const filaFallida = $tbody.find('td.estado-fallida').first().closest('tr');
+                if (!filaFallida.length) {
+                    throw new Error('RF-12 necesita una sincronización fallida visible para probar el reintento.');
+                }
+                const sync = filaFallida.find('.reintentar').attr('data-id');
+                expect(sync, 'ID de sincronización fallida').to.match(/^\d+$/);
+                cy.wrap(filaFallida).find('.reintentar').click();
+                cy.wait('@reintento').its('request.body').then(body => {
+                    expect(JSON.stringify(body)).to.include(String(sync));
+                });
             });
             cy.get('#toast').should('contain.text', 'sincronizado');
         });

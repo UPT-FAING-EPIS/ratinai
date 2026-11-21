@@ -8,7 +8,7 @@ El comando ejecuta los **13** archivos. En la salida recibida pasaron RF-01, RF-
 
 Con la cuenta médica de prueba configurada, repetimos en Azure RF-06, RF-07, RF-08, RF-09, RF-10 y RF-13: **10 casos aprobados de 10**. RF-08, RF-09, RF-10 y RF-13 simulan las llamadas de escritura: sus resultados validan la interfaz, no la persistencia real.
 
-RF-11 sí inició con un DNI del historial, pero falló porque el paciente disponible no tenía **dos controles comparables del mismo ojo**; la captura de Cypress mostró un análisis del ojo derecho y otro sin ojo registrado. RF-05 requiere CNN y base de pruebas aislada. RF-12 requiere IDs de establecimiento y sincronización fallida, además de las cuentas ADM y SAD.
+RF-11 necesita un paciente con **dos controles comparables del mismo ojo**. El test actualizado abre las carpetas que contienen los controles; pasó con una cuenta médica que sí tiene ese historial. RF-12 selecciona una sincronización fallida visible y pasó **2/2** con cuentas ADM y SAD de prueba. RF-05 realizó el análisis positivo en Azure con autorización explícita, pero el caso negativo detectó un falso positivo de la CNN: aceptó el logotipo no retinal. Ese caso debe mantenerse como **fallido** hasta corregir y validar el filtro.
 
 ## 2. Preparar herramientas y cuenta médica
 
@@ -48,13 +48,35 @@ npm run cypress:open
 
 `npm run cypress:run` y `npm run cypress:open` son dos comandos separados. `npm test` ejecuta Jest; no ejecuta Cypress.
 
-## 4. Los tres archivos que aún necesitan preparación
+## 4. Condiciones adicionales de RF-05, RF-11 y RF-12
 
 | RF | Preparación | Comando cuando esté lista |
 | --- | --- | --- |
-| RF-05 | Instalación aislada con base, CNN activa, médico y paciente ficticio. Crea análisis reales. | Configura `CYPRESS_baseUrl`, `CYPRESS_MED_EMAIL`, `CYPRESS_MED_PASSWORD`, `CYPRESS_RF05_PATIENT_DNI` (8 dígitos) y `CYPRESS_RF05_TEST_DATA_OK=1`; ejecuta solo el spec RF-05. El propio spec rechaza Azure. |
-| RF-11 | DNI de un paciente del médico con dos análisis del **mismo ojo** comparables en «Análisis sin carpeta». | Define `CYPRESS_RF11_DNI` y ejecuta solo el spec RF-11. El DNI usado en la última ejecución no cumplía la condición. |
-| RF-12 | Cuenta ADM, cuenta SAD, ID de establecimiento e ID de sincronización fallida visibles en el panel. | Define `CYPRESS_ADM_EMAIL`, `CYPRESS_ADM_PASSWORD`, `CYPRESS_SAD_EMAIL`, `CYPRESS_SAD_PASSWORD`, `CYPRESS_RF12_ESTABLISHMENT_ID` y `CYPRESS_RF12_SYNC_ID`; ejecuta solo el spec RF-12. Las llamadas de reintento se simulan. |
+| RF-05 | CNN activa, médico y paciente de prueba. Crea un análisis real. | Configura `CYPRESS_baseUrl`, `CYPRESS_MED_EMAIL`, `CYPRESS_MED_PASSWORD`, `CYPRESS_RF05_PATIENT_DNI` (8 dígitos) y `CYPRESS_RF05_TEST_DATA_OK=1`; ejecuta solo RF-05. El entorno aislado sigue siendo la opción normal. La ejecución en Azure requiere además `CYPRESS_RF05_ALLOW_PRODUCTION=1` y autorización explícita. Actualmente el caso del logotipo falla por un falso positivo de la CNN. |
+| RF-11 | Paciente del médico con dos análisis del **mismo ojo**, en cualquier carpeta. | Ejecuta solo RF-11 con la cuenta médica de prueba. Por defecto usa el primer paciente; si necesitas otro, define `CYPRESS_RF11_DNI`. Pasó **1/1** con una cuenta que tenía controles comparables. |
+| RF-12 | Cuentas ADM y SAD; el ADM debe tener una cuenta documental conectada y al menos una sincronización fallida visible. | Define `CYPRESS_ADM_EMAIL`, `CYPRESS_ADM_PASSWORD`, `CYPRESS_SAD_EMAIL` y `CYPRESS_SAD_PASSWORD`; ejecuta solo RF-12. Ya no necesita IDs fijos: selecciona la primera sincronización fallida. Las llamadas de prueba y reintento se simulan. |
+
+Para repetir RF-11 con la cuenta médica que tiene controles comparables:
+
+```powershell
+$env:CYPRESS_MED_EMAIL = 'victoraprendiendocon@gmail.com'
+$segura = Read-Host 'Clave del médico de pruebas' -AsSecureString
+$env:CYPRESS_MED_PASSWORD = [System.Net.NetworkCredential]::new('', $segura).Password
+Remove-Item Env:CYPRESS_RF11_DNI -ErrorAction SilentlyContinue
+npx cypress run --browser electron --spec 'tests/e2e/RF11_TestFuncional_CompararControles.cy.js'
+```
+
+Para RF-12, prepara las cuentas sin guardar sus claves en el repositorio:
+
+```powershell
+$env:CYPRESS_ADM_EMAIL = 'admin@hospital.com'
+$seguraAdm = Read-Host 'Clave ADM de pruebas' -AsSecureString
+$env:CYPRESS_ADM_PASSWORD = [System.Net.NetworkCredential]::new('', $seguraAdm).Password
+$env:CYPRESS_SAD_EMAIL = 'superadmin@ratinai.com'
+$seguraSad = Read-Host 'Clave SAD de pruebas' -AsSecureString
+$env:CYPRESS_SAD_PASSWORD = [System.Net.NetworkCredential]::new('', $seguraSad).Password
+npx cypress run --browser electron --spec 'tests/e2e/RF12_TestFuncional_Integraciones.cy.js'
+```
 
 Para RF-01 a RF-04, prepara una instalación aislada con cuentas y registros ficticios antes de repetir los specs. La ejecución recibida los marcó como aprobados, pero sus flujos crean o editan datos.
 
@@ -74,6 +96,9 @@ El archivo `.github/workflows/main_retinai.yml` actual despliega la aplicación 
 Al terminar, borra la clave de la sesión de PowerShell:
 
 ```powershell
-Remove-Item Env:CYPRESS_MED_PASSWORD -ErrorAction SilentlyContinue
+Remove-Item Env:CYPRESS_MED_PASSWORD,Env:CYPRESS_ADM_PASSWORD,Env:CYPRESS_SAD_PASSWORD,Env:CYPRESS_RF05_ALLOW_PRODUCTION -ErrorAction SilentlyContinue
 $claveSegura = $null
+$segura = $null
+$seguraAdm = $null
+$seguraSad = $null
 ```

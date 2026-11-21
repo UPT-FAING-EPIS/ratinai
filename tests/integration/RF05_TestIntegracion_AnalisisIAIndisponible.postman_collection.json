@@ -1,5 +1,45 @@
 {
-  "info":{"name":"RetinAI - RF05 - Integración IA desactivada","description":"Valida que el análisis responde de forma controlada cuando la IA está temporalmente desactivada; no intenta contactar al modelo externo.","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
-  "variable":[{"key":"base_url","value":"http://ratinai.local"},{"key":"doctor_email","value":""},{"key":"doctor_password","value":""}],
-  "item":[{"name":"RF05 - Respuesta controlada de IA","item":[{"name":"01 - Autenticar médico","request":{"method":"POST","header":[{"key":"Content-Type","value":"application/x-www-form-urlencoded"}],"body":{"mode":"urlencoded","urlencoded":[{"key":"email","value":"{{doctor_email}}","type":"text"},{"key":"password","value":"{{doctor_password}}","type":"text"}]},"url":"{{base_url}}/controllers/AuthController.php?action=login"}},{"name":"02 - Solicitar análisis con IA desactivada","request":{"method":"POST","url":"{{base_url}}/controllers/AnalisisController.php?action=analizar"},"event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('RF05: la IA desactivada responde sin error del servidor', function () {","  pm.response.to.have.status(200);","  const body = pm.response.json();","  pm.expect(body.success).to.eql(false);","  pm.expect(body.ai_disabled).to.eql(true);","  pm.expect(body.error).to.match(/temporalmente desactivado/i);","});"]}}]}]}]
+  "info": {
+    "name": "RetinAI - RF05 - CNN desactivada",
+    "description": "Solo en un entorno de pruebas con ANALYSIS_AI_ENABLED=false. Envía una JPG válida y comprueba HTTP 503 con ai_disabled; no crea análisis.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://ratinai.local" },
+    { "key": "doctor_email", "value": "" },
+    { "key": "doctor_password", "value": "" },
+    { "key": "test_patient_dni", "value": "12345678" }
+  ],
+  "item": [
+    {
+      "name": "01 - Autenticar médico",
+      "protocolProfileBehavior": { "followRedirects": false },
+      "request": { "method": "POST", "url": "{{base_url}}/controllers/AuthController.php?action=login", "body": { "mode": "urlencoded", "urlencoded": [
+        { "key": "email", "value": "{{doctor_email}}" }, { "key": "password", "value": "{{doctor_password}}" }
+      ] } },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Médico autenticado', function () {",
+        "  pm.response.to.have.status(302);",
+        "  pm.expect(pm.response.headers.get('Location')).to.include('views/medico/index.php');",
+        "});"
+      ] } }]
+    },
+    {
+      "name": "02 - Rechazar análisis por CNN desactivada",
+      "request": { "method": "POST", "url": "{{base_url}}/controllers/AnalisisController.php?action=analizar", "body": { "mode": "formdata", "formdata": [
+        { "key": "imagen", "src": "assets/images/retinopatia_normal.jpg", "type": "file" },
+        { "key": "dni_paciente", "value": "{{test_patient_dni}}", "type": "text" },
+        { "key": "ojo", "value": "derecho", "type": "text" }
+      ] } },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('La CNN desactivada responde sin crear un resultado', function () {",
+        "  pm.response.to.have.status(503);",
+        "  const body = pm.response.json();",
+        "  pm.expect(body.success).to.eql(false);",
+        "  pm.expect(body.ai_disabled).to.eql(true);",
+        "  pm.expect(body.error).to.include('servicio CNN remoto');",
+        "});"
+      ] } }]
+    }
+  ]
 }

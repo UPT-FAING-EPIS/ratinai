@@ -1,0 +1,130 @@
+{
+  "info": {
+    "name": "RetinAI - RF10 - ValidacionImagen",
+    "description": "Requiere contrato CNN v2 y servicio remoto de pruebas. Seleccione una retinografía válida y una imagen ajena a retina; configure los archivos locales en Postman antes de ejecutar.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://ratinai.local"
+    },
+    {
+      "key": "doctor_email",
+      "value": ""
+    },
+    {
+      "key": "doctor_password",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "01 - Autenticar cuenta de pruebas",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/controllers/AuthController.php?action=login",
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "email",
+              "value": "{{doctor_email}}",
+              "type": "text"
+            },
+            {
+              "key": "password",
+              "value": "{{doctor_password}}",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "protocolProfileBehavior": {
+        "followRedirects": false
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Sesión del rol esperado', function () {",
+              "  pm.response.to.have.status(302);",
+              "  pm.expect(pm.response.headers.get('Location')).to.include('views/medico/index.php');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 - Aceptar retinografía evaluable",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/controllers/AnalisisController.php?action=validar_imagen",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "imagen",
+              "src": "assets/images/retinopatia_normal.jpg",
+              "type": "file"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Contenido y calidad aprobados', function () {",
+              "  pm.response.to.have.status(200);",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.success).to.eql(true);",
+              "  pm.expect(body.data.validacion.es_retinografia).to.eql(true);",
+              "  pm.expect(body.data.validacion.es_evaluable).to.eql(true);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 - Rechazar contenido ajeno a retina",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/controllers/AnalisisController.php?action=validar_imagen",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "imagen",
+              "src": "assets/images/logo_retinai_fondo_blanco.png",
+              "type": "file"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Imagen no clínica rechazada', function () {",
+              "  pm.response.to.have.status(200);",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.success).to.eql(true);",
+              "  pm.expect(body.data.validacion.es_retinografia && body.data.validacion.es_evaluable).to.eql(false);",
+              "  pm.expect(body.data.validacion.motivo_rechazo).to.be.a(\"string\").and.not.empty;",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

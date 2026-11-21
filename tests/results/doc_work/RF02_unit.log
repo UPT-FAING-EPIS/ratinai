@@ -1,0 +1,14 @@
+PASS tests/unit/RF02_TestUnitaria_ExpiracionSesion.test.js
+  SessionService — Expiración por inactividad
+    √ debe inicializarse correctamente (5 ms)
+    √ debe disparar onExpire tras exactamente 60 segundos de inactividad (2 ms)
+    √ resetTimer debe reiniciar el contador de inactividad (4 ms)
+    √ destroy debe detener el timer y destruir datos de sesión (2 ms)
+    √ debe usar 300 000 ms (5 min) como timeout por defecto (1 ms)
+    √ multiples init() no deben acumular timers (1 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       6 passed, 6 total
+Snapshots:   0 total
+Time:        4.467 s
+Ran all test suites matching /tests\\unit\\RF02_TestUnitaria_ExpiracionSesion.test.js/i.

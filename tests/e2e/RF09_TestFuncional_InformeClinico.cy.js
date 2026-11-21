@@ -1,25 +1,42 @@
-describe('RF-09 y RF-13: informe clínico y valoración opcional', () => {
-    beforeEach(() => {
-        cy.visit('views/auth/login.php');
-        cy.get('#email').type('medico@hospital.com');
-        cy.get('#password').type('admin123');
-        cy.get('button[type="submit"]').click();
-        cy.url().should('include', '/views/medico/dashboard.php');
-        cy.visit('views/medico/nuevoanalisis.php');
-    });
-
-    it('permite aprobar el informe sin responder la valoración opcional', () => {
-        cy.get('#dni-input').type('12345678');
-        cy.get('#btn-buscar-paciente').click();
-        cy.get('#paciente-result').should('contain.text', 'Paciente');
-        cy.get('#ojo-input').select('derecho');
-        cy.get('#file-input').selectFile('assets/images/retinopatia_normal.jpg', { force: true });
-        cy.get('#analyze-btn').click();
-        cy.get('#texto-informe', { timeout: 15000 }).should('be.visible').and('not.have.value', '');
-        cy.get('#estado-valoracion').should('contain.text', 'Puede aprobar');
-        cy.get('#texto-informe').type('\nControl funcional local verificado por Cypress.');
+describe('RF-09: borrador clínico editable y aprobación', () => {
+    it('permite corregir, guardar y aprobar sin valorar la IA', () => {
+        cy.env(['MED_EMAIL', 'MED_PASSWORD']).then(({ MED_EMAIL: email, MED_PASSWORD: password }) => {
+            if (!email || !password) throw new Error('Defina MED_EMAIL y MED_PASSWORD de pruebas.');
+            cy.visit('/views/auth/login.php');
+            cy.get('#email').type(email);
+            cy.get('#password').type(password, { log: false });
+            cy.get('#login-form').submit();
+        });
+        cy.intercept('GET', '**/AnalisisController.php?action=datos_pdf&id_analisis=902', {
+            success: true,
+            analisis: {
+                id: 902, version_modelo: 'cnn-v2-prueba', tiempo_analisis: 0.2,
+                es_retinografia: 1, es_evaluable: 1, motivo_rechazo: null,
+                resultado_principal: 'normal', probabilidad_normal: 80,
+                probabilidad_diabetes: 10, probabilidad_glaucoma: 6,
+                probabilidad_catarata: 4, imagen_path: null,
+                estado_informe: 'borrador',
+            },
+        });
+        cy.intercept('POST', '**/AnalisisController.php?action=generar_borrador', {
+            success: true, informe: { estado: 'borrador', texto_editado: 'Salida referencial de RetinAI.' },
+        }).as('borrador');
+        cy.intercept('POST', '**/AnalisisController.php?action=guardar_borrador', { success: true }).as('guardar');
+        cy.intercept('POST', '**/AnalisisController.php?action=aprobar_informe', {
+            success: true, id_informe: 91, estado_sincronizacion: 'local',
+        }).as('aprobar');
+        cy.visit('/views/medico/nuevoanalisis.php?reanudar=902');
+        cy.wait('@borrador');
+        cy.get('#texto-informe').should('be.enabled').clear().type('Interpretación médica revisada.');
+        cy.get('#btn-guardar-borrador').click();
+        cy.wait('@guardar').its('request.body').then(body => {
+            expect(JSON.stringify(body)).to.include('Interpretación médica revisada.');
+        });
         cy.get('#btn-aprobar-informe').click();
-        cy.get('#btn-pdf', { timeout: 15000 }).should('be.visible');
+        cy.wait('@aprobar').its('request.body').then(body => {
+            expect(JSON.stringify(body)).to.include('Interpretación médica revisada.');
+        });
+        cy.get('#btn-pdf').should('be.visible');
         cy.get('#estado-borrador').should('contain.text', 'Informe aprobado');
     });
 });

@@ -1,62 +1,69 @@
-describe('RF-08: Registro de Centro Oftalmológico y Aprobación', () => {
+describe('RF-08: solicitar registro de establecimiento', () => {
+  const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lXcAAAAASUVORK5CYII=';
 
-  const superAdminEmail = 'superadmin@ratinai.com';
-  const superAdminPass = 'admin123';
+  beforeEach(() => {
+    cy.visit('/views/auth/solicitud_registro.php');
+  });
 
-  it('1. Debe mostrar validaciones en el formulario de registro si hay campos vacíos', () => {
-    cy.visit('/index.php');
-    
-    // Navegar al registro desde la página principal
-    cy.contains('Registrar centro oftalmológico').click();
-    cy.url().should('include', 'views/auth/solicitud_registro.php');
-
-    // Intentar enviar sin llenar nada
+  it('muestra los campos obligatorios cuando el dueño intenta enviar el formulario vacío', () => {
     cy.get('#submit-btn').click();
-
-    // Debe mostrar error global y errores específicos
     cy.get('#client-error-box').should('be.visible').and('contain', 'complete todos los campos requeridos');
     cy.get('#err-nombre').should('be.visible');
     cy.get('#err-ruc').should('be.visible');
+    cy.get('#form-solicitud').should('exist');
   });
 
-  it('2. Debe permitir simular el envío de código de verificación', () => {
-    cy.visit('/views/auth/solicitud_registro.php');
-    
-    // Llenar datos básicos del titular para el código
-    cy.get('#nombres_titular').type('Juan');
-    cy.get('#correo_contacto').type('test_cypress@hospital.com');
+  it('rechaza RUC y DNI con formato inválido antes de enviar', () => {
+    cy.get('#ruc').type('123');
+    cy.get('#dni_titular').type('1234');
+    cy.get('#submit-btn').click();
+    cy.get('#err-ruc').should('be.visible').and('contain', '11 dígitos');
+    cy.get('#err-dni').should('be.visible').and('contain', '8 dígitos');
+    cy.get('#form-solicitud').should('exist');
+  });
 
-    // Interceptar la llamada AJAX para que no envíe correo real
+  it('prepara y envía los datos del centro para revisión', () => {
+    cy.get('#nombre_centro').type('Centro RF08 de prueba');
+    cy.get('#direccion').type('Av. Prueba 123');
+    cy.get('#tipo_privado').check({ force: true });
+    cy.get('#ruc').type('20123456789');
+    cy.get('#dni_titular').type('87654321');
+    cy.get('#nombres_titular').type('Titular');
+    cy.get('#apellidos_titular').type('Prueba');
+    cy.get('#telefono').type('999999999');
+    cy.get('#correo_contacto').type('rf08.cypress@example.test');
+
+    // Se simula el correo y se captura el POST final para no crear registros.
     cy.intercept('POST', '**/SolicitudController.php?action=send_code', {
       statusCode: 200,
-      body: { success: true }
+      body: { success: true },
     }).as('sendCode');
-
-    // Clic en enviar código
     cy.get('#btn-send-code').click();
-
-    // Esperar la intercepción
     cy.wait('@sendCode');
-
-    // El input de código debe aparecer y mostrar el mensaje de éxito
-    cy.get('#code-sent-msg').should('have.class', 'show');
     cy.get('#code-input-wrap').should('have.class', 'show');
-    cy.get('#codigo_verificacion').should('be.visible');
-  });
+    cy.get('#codigo_verificacion').type('123456');
 
-  it('3. Super Administrador puede acceder a Solicitudes de Registro', () => {
-    // Login como Super Admin
-    cy.visit('/views/auth/login.php');
-    cy.get('input[name="email"]').type(superAdminEmail);
-    cy.get('input[name="password"]').type(superAdminPass);
-    cy.get('button[type="submit"]').click();
+    cy.get('#file-input').selectFile({
+      contents: Cypress.Buffer.from(pngBase64, 'base64'),
+      fileName: 'evidencia-prueba.png',
+      mimeType: 'image/png',
+    }, { force: true });
+    cy.get('#evidencia_1_b64').invoke('val').should('include', 'data:image/png;base64,');
+    cy.get('#evidencia_1_nombre').should('have.value', 'evidencia-prueba.png');
 
-    // Navegar a Solicitudes
-    cy.contains('Solicitudes').click();
-    cy.url().should('include', 'views/superadmin/SolicitudesRegistro.php');
-
-    // Verificar que la tabla cargue (puede estar vacía o tener datos)
-    cy.get('.card').should('be.visible');
-    cy.get('h1').should('contain', 'Solicitudes de Registro');
+    cy.intercept('POST', '**/SolicitudController.php', {
+      statusCode: 200,
+      headers: { 'content-type': 'text/html' },
+      body: 'Solicitud RF08 capturada por Cypress',
+    }).as('enviarSolicitud');
+    cy.get('#submit-btn').click();
+    cy.wait('@enviarSolicitud').then(({ request }) => {
+      expect(request.method).to.equal('POST');
+      const payload = typeof request.body === 'string' ? request.body : JSON.stringify(request.body);
+      expect(payload).to.include('nombre_centro');
+      expect(payload).to.include('Centro RF08 de prueba');
+      expect(payload).to.include('20123456789');
+      expect(payload).to.include('evidencia-prueba.png');
+    });
   });
 });

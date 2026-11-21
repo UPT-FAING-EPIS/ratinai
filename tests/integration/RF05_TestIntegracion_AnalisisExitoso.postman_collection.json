@@ -1,0 +1,83 @@
+{
+  "info": {
+    "name": "RetinAI - RF05 - Análisis CNN exitoso y persistencia",
+    "description": "Solo en entorno aislado con CNN operativa, almacenamiento y base de datos de pruebas. Crea paciente si el DNI no existe, análisis e imagen. Configure la ruta del archivo en Postman antes de ejecutar.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://ratinai.local" },
+    { "key": "doctor_email", "value": "" },
+    { "key": "doctor_password", "value": "" },
+    { "key": "test_patient_dni", "value": "" },
+    { "key": "analysis_id", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "01 - Autenticar médico de pruebas",
+      "protocolProfileBehavior": { "followRedirects": false },
+      "request": { "method": "POST", "url": "{{base_url}}/controllers/AuthController.php?action=login", "body": { "mode": "urlencoded", "urlencoded": [
+        { "key": "email", "value": "{{doctor_email}}" }, { "key": "password", "value": "{{doctor_password}}" }
+      ] } },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Médico autenticado', function () {",
+        "  pm.response.to.have.status(302);",
+        "  pm.expect(pm.response.headers.get('Location')).to.include('views/medico/index.php');",
+        "});"
+      ] } }]
+    },
+    {
+      "name": "02 - Analizar retinografía JPG",
+      "event": [
+        { "listen": "prerequest", "script": { "type": "text/javascript", "exec": [
+          "if (!/^\\d{8}$/.test(pm.variables.get('test_patient_dni') || '')) throw new Error('Configure test_patient_dni ficticio de 8 dígitos.');"
+        ] } },
+        { "listen": "test", "script": { "type": "text/javascript", "exec": [
+          "pm.test('CNN devuelve las cuatro probabilidades y guarda el análisis', function () {",
+          "  pm.response.to.have.status(200);",
+          "  const body = pm.response.json();",
+          "  pm.expect(body.success).to.eql(true);",
+          "  pm.expect(body.data.id_analisis).to.be.above(0);",
+          "  pm.expect(body.data.modelo_version).to.be.a('string').and.not.empty;",
+          "  ['normal', 'diabetes', 'glaucoma', 'catarata'].forEach(key => pm.expect(body.data.probabilidades[key]).to.be.a('number'));",
+          "  pm.collectionVariables.set('analysis_id', String(body.data.id_analisis));",
+          "});"
+        ] } }
+      ],
+      "request": { "method": "POST", "url": "{{base_url}}/controllers/AnalisisController.php?action=analizar", "body": { "mode": "formdata", "formdata": [
+        { "key": "imagen", "src": "assets/images/retinopatia_normal.jpg", "type": "file" },
+        { "key": "dni_paciente", "value": "{{test_patient_dni}}", "type": "text" },
+        { "key": "ojo", "value": "derecho", "type": "text" }
+      ] } }
+    },
+    {
+      "name": "03 - Verificar análisis persistido",
+      "request": { "method": "GET", "url": "{{base_url}}/controllers/AnalisisController.php?action=datos_pdf&id_analisis={{analysis_id}}" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Análisis asociado al paciente y médico', function () {",
+        "  pm.response.to.have.status(200);",
+        "  const body = pm.response.json();",
+        "  pm.expect(body.success).to.eql(true);",
+        "  pm.expect(String(body.analisis.id)).to.eql(pm.variables.get('analysis_id'));",
+        "  pm.expect(body.analisis.dni_paciente).to.eql(pm.variables.get('test_patient_dni'));",
+        "  pm.expect(body.analisis.ojo).to.eql('derecho');",
+        "  pm.expect(body.analisis.hash_imagen).to.match(/^[0-9a-f]{64}$/);",
+        "  pm.expect(body.analisis.imagen_path).to.include('retinografias/');",
+        "});"
+      ] } }]
+    },
+    {
+      "name": "04 - Confirmar código de historial del paciente",
+      "request": { "method": "POST", "url": "{{base_url}}/controllers/PacienteController.php?action=recuperar_codigo", "body": { "mode": "urlencoded", "urlencoded": [
+        { "key": "dni", "value": "{{test_patient_dni}}" }
+      ] } },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Paciente del análisis tiene código recuperable', function () {",
+        "  pm.response.to.have.status(200);",
+        "  const body = pm.response.json();",
+        "  pm.expect(body.success).to.eql(true);",
+        "  pm.expect(body.paciente.codigo_paciente).to.match(/^PAC-/);",
+        "});"
+      ] } }]
+    }
+  ]
+}

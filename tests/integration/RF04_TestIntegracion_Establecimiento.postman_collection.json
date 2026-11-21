@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "RetinAI - RF04 - Integración Establecimiento",
-    "description": "Actualiza un establecimiento de prueba y verifica el mensaje y los datos persistidos.",
+    "description": "Actualiza un establecimiento ficticio en una base aislada. Requiere sesión Super Admin y SMTP de pruebas; verifica redirección, confirmación y datos persistidos.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -20,6 +20,7 @@
       "item": [
         {
           "name": "01 - Autenticar SuperAdmin",
+          "protocolProfileBehavior": { "followRedirects": false },
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/x-www-form-urlencoded" }],
@@ -31,12 +32,27 @@
           },
           "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
             "pm.test('RF04: SuperAdmin autenticado', function () {",
-            "  pm.expect(pm.response.code).to.be.oneOf([200, 302]);",
+            "  pm.response.to.have.status(302);",
+            "  pm.expect(pm.response.headers.get('Location')).to.include('/views/superadmin/index.php');",
             "});"
           ] } }]
         },
         {
           "name": "02 - Guardar establecimiento",
+          "protocolProfileBehavior": { "followRedirects": false },
+          "event": [
+            { "listen": "prerequest", "script": { "type": "text/javascript", "exec": [
+              "['superadmin_email', 'superadmin_password', 'establishment_id', 'establishment_name', 'establishment_address', 'establishment_ruc'].forEach(function (key) {",
+              "  if (!pm.variables.get(key)) throw new Error('Falta variable de prueba: ' + key);",
+              "});"
+            ] } },
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('RF04: redirige al detalle del establecimiento editado', function () {",
+              "  pm.response.to.have.status(302);",
+              "  pm.expect(pm.response.headers.get('Location')).to.include('/views/superadmin/detalles_establecimientos.php?id=' + pm.variables.get('establishment_id'));",
+              "});"
+            ] } }
+          ],
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/x-www-form-urlencoded" }],
@@ -48,13 +64,7 @@
               { "key": "ruc", "value": "{{establishment_ruc}}", "type": "text" }
             ] },
             "url": "{{base_url}}/controllers/EstablecimientoController.php?action=update"
-          },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "pm.test('RF04: el sistema confirma el guardado', function () {",
-            "  pm.response.to.have.status(200);",
-            "  pm.expect(pm.response.text()).to.include('Establecimiento actualizado correctamente');",
-            "});"
-          ] } }]
+          }
         },
         {
           "name": "03 - Verificar datos persistidos",
@@ -66,9 +76,11 @@
             "pm.test('RF04: los datos guardados siguen visibles', function () {",
             "  pm.response.to.have.status(200);",
             "  const html = pm.response.text();",
-            "  pm.expect(html).to.include(pm.variables.get('establishment_name'));",
-            "  pm.expect(html).to.include(pm.variables.get('establishment_address'));",
-            "  pm.expect(html).to.include(pm.variables.get('establishment_ruc'));",
+            "  pm.expect(html).to.include('id=\"flash-msg\"');",
+            "  pm.expect(html).to.include('Establecimiento actualizado');",
+            "  pm.expect(html).to.include('name=\"nombre\" value=\"' + pm.variables.get('establishment_name') + '\"');",
+            "  pm.expect(html).to.include('name=\"direccion\" value=\"' + pm.variables.get('establishment_address') + '\"');",
+            "  pm.expect(html).to.include('name=\"ruc\" value=\"' + pm.variables.get('establishment_ruc') + '\"');",
             "});"
           ] } }]
         }

@@ -9,6 +9,7 @@
     "test:coverage": "jest --coverage",
     "cypress:open": "cypress open",
     "cypress:run": "cypress run",
+    "cypress:run:azure": "cypress run --browser electron --spec \"tests/e2e/RF06_TestFuncional_HistorialPacientes.cy.js,tests/e2e/RF07_TestFuncional_RecuperarCodigoHistorial.cy.js,tests/e2e/RF08_TestFuncional_RegistrarCentro.cy.js,tests/e2e/RF09_TestFuncional_InformeClinico.cy.js,tests/e2e/RF10_TestFuncional_ValidarImagen.cy.js,tests/e2e/RF13_TestFuncional_ValoracionMedica.cy.js\"",
     "cypress:login": "cypress run --spec \"tests/e2e/RF02_TestFuncional_IniciarSesion.cy.js\""
   },
   "jest": {

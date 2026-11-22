@@ -136,16 +136,34 @@ async def recibir_imagen(file: UploadFile, x_api_key: str | None) -> Image.Image
     return abrir_imagen(datos)
 
 
+def es_imagen_no_retinal_evidente(imagen: Image.Image) -> bool:
+    """Descarta fondos casi totalmente blancos o azules antes del filtro de calidad.
+
+    Es una barrera para imágenes claramente ajenas a una retinografía en color,
+    como logotipos o pantallas vacías; no reemplaza el modelo de contenido.
+    """
+    muestra = np.asarray(imagen.resize((128, 128), Image.Resampling.BILINEAR), dtype=np.int16)
+    fraccion_blanca = float(np.mean(np.min(muestra, axis=2) >= 235))
+    rojo, verde, azul = muestra[:, :, 0], muestra[:, :, 1], muestra[:, :, 2]
+    fraccion_azul = float(np.mean((azul >= rojo + 30) & (azul >= verde + 10) & (azul >= 80)))
+    return fraccion_blanca >= 0.80 or fraccion_azul >= 0.85
+
+
 def ejecutar_validacion(imagen: Image.Image) -> tuple[dict, bool]:
     """Ejecuta únicamente los filtros de contenido y calidad."""
     p_retina = float(MODELOS["retinografia"].predecir(imagen)[0])
-    es_retina = p_retina >= MODELOS["retinografia"].umbral
+    rechazo_visual = es_imagen_no_retinal_evidente(imagen)
+    es_retina = not rechazo_visual and p_retina >= MODELOS["retinografia"].umbral
     p_calidad = float(MODELOS["calidad"].predecir(imagen)[0]) if es_retina else 0.0
     es_evaluable = es_retina and p_calidad >= MODELOS["calidad"].umbral
-    motivo = None if es_evaluable else (
-        "La imagen no fue identificada como una retinografía." if not es_retina
-        else "La retinografía no alcanza la calidad mínima para una interpretación clínica."
-    )
+    if rechazo_visual:
+        motivo = "La imagen tiene un fondo mayoritariamente blanco o azul; no es apta para analizar como retinografía."
+    elif not es_retina:
+        motivo = "La imagen no fue identificada como una retinografía."
+    elif not es_evaluable:
+        motivo = "La retinografía no alcanza la calidad mínima para una interpretación clínica."
+    else:
+        motivo = None
     return {
         "es_retinografia": es_retina,
         "probabilidad_retinografia": round(p_retina * 100, 2),

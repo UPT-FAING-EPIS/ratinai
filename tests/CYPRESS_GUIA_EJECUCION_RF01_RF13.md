@@ -8,7 +8,7 @@ El comando ejecuta los **13** archivos. En la salida recibida pasaron RF-01, RF-
 
 Con la cuenta médica de prueba configurada, repetimos en Azure RF-06, RF-07, RF-08, RF-09, RF-10 y RF-13: **10 casos aprobados de 10**. RF-08, RF-09, RF-10 y RF-13 simulan las llamadas de escritura: sus resultados validan la interfaz, no la persistencia real.
 
-RF-11 necesita un paciente con **dos controles comparables del mismo ojo**. El test actualizado abre las carpetas que contienen los controles; pasó con una cuenta médica que sí tiene ese historial. RF-12 selecciona una sincronización fallida visible y pasó **2/2** con cuentas ADM y SAD de prueba. RF-05 realizó el análisis positivo en Azure con autorización explícita, pero el caso negativo detectó un falso positivo de la CNN: aceptó el logotipo no retinal. Ese caso debe mantenerse como **fallido** hasta corregir y validar el filtro.
+RF-11 necesita un paciente con **dos controles comparables del mismo ojo**. El test actualizado abre las carpetas que contienen los controles; pasó con una cuenta médica que sí tiene ese historial. RF-12 selecciona una sincronización fallida visible y pasó **2/2** con cuentas ADM y SAD de prueba. RF-05 realizó el análisis positivo en Azure con autorización explícita. Se añadieron las dos retinografías anonimizadas de `tests/` y una fotografía no retinal: la validación directa en Azure aprobó ambas retinografías y rechazó la fotografía. La prueba del logotipo sigue activa porque detecta un falso positivo de la CNN; permanecerá fallida hasta desplegar y verificar la corrección del servicio.
 
 ## 2. Preparar herramientas y cuenta médica
 
@@ -52,7 +52,7 @@ npm run cypress:open
 
 | RF | Preparación | Comando cuando esté lista |
 | --- | --- | --- |
-| RF-05 | CNN activa, médico y paciente de prueba. Crea un análisis real. | Configura `CYPRESS_baseUrl`, `CYPRESS_MED_EMAIL`, `CYPRESS_MED_PASSWORD`, `CYPRESS_RF05_PATIENT_DNI` (8 dígitos) y `CYPRESS_RF05_TEST_DATA_OK=1`; ejecuta solo RF-05. El entorno aislado sigue siendo la opción normal. La ejecución en Azure requiere además `CYPRESS_RF05_ALLOW_PRODUCTION=1` y autorización explícita. Actualmente el caso del logotipo falla por un falso positivo de la CNN. |
+| RF-05 | CNN activa, médico y paciente de prueba. Crea un análisis real. Las tres imágenes nuevas están en `tests/`. | Configura `CYPRESS_baseUrl`, `CYPRESS_MED_EMAIL`, `CYPRESS_MED_PASSWORD`, `CYPRESS_RF05_PATIENT_DNI` (8 dígitos) y `CYPRESS_RF05_TEST_DATA_OK=1`; ejecuta solo RF-05. El entorno aislado sigue siendo la opción normal. La ejecución en Azure requiere además `CYPRESS_RF05_ALLOW_PRODUCTION=1` y autorización explícita. La prueba del logotipo sigue fallando hasta actualizar la VM CNN. |
 | RF-11 | Paciente del médico con dos análisis del **mismo ojo**, en cualquier carpeta. | Ejecuta solo RF-11 con la cuenta médica de prueba. Por defecto usa el primer paciente; si necesitas otro, define `CYPRESS_RF11_DNI`. Pasó **1/1** con una cuenta que tenía controles comparables. |
 | RF-12 | Cuentas ADM y SAD; el ADM debe tener una cuenta documental conectada y al menos una sincronización fallida visible. | Define `CYPRESS_ADM_EMAIL`, `CYPRESS_ADM_PASSWORD`, `CYPRESS_SAD_EMAIL` y `CYPRESS_SAD_PASSWORD`; ejecuta solo RF-12. Ya no necesita IDs fijos: selecciona la primera sincronización fallida. Las llamadas de prueba y reintento se simulan. |
 

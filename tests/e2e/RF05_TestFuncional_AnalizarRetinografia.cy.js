@@ -43,6 +43,37 @@ describe('RF-05: analizar retinografía', () => {
         cy.get('#estado-calidad').should('contain.text', 'Evaluable');
     });
 
+    it('valida retinografías anonimizadas de ambos ojos', () => {
+        cy.intercept('POST', '**/AnalisisController.php?action=validar_imagen').as('validar');
+        for (const [archivo, ojo] of [
+            ['tests/10003_left.jpeg', 'izquierdo'],
+            ['tests/10003_right.jpeg', 'derecho'],
+        ]) {
+            cy.get('#ojo-input').select(ojo);
+            cy.get('#file-input').selectFile(archivo, { force: true });
+            cy.get('#validate-btn').should('not.be.disabled').click();
+            cy.wait('@validar').then(({ response }) => {
+                expect(response.statusCode).to.eq(200);
+                expect(response.body.data.validacion.es_retinografia, archivo).to.eq(true);
+                expect(response.body.data.validacion.es_evaluable, archivo).to.eq(true);
+            });
+            cy.get('#resultado-validacion-cnn').should('have.class', 'aprobada');
+        }
+    });
+
+    it('rechaza una fotografía no retinal antes de analizar', () => {
+        cy.get('#file-input').selectFile('tests/no retinografia images.jpg', { force: true });
+        cy.intercept('POST', '**/AnalisisController.php?action=validar_imagen').as('validar');
+        cy.get('#validate-btn').click();
+        cy.wait('@validar').then(({ response }) => {
+            expect(response.statusCode).to.eq(200);
+            expect(response.body.data.validacion.es_retinografia).to.eq(false);
+            expect(response.body.data.validacion.es_evaluable).to.eq(false);
+        });
+        cy.get('#resultado-validacion-cnn').should('have.class', 'rechazada');
+        cy.get('#analysis-section').should('not.be.visible');
+    });
+
     it('rechaza una imagen ajena a retina antes de analizar', () => {
         cy.get('#file-input').selectFile('assets/images/logo_retinai_fondo_blanco.png', { force: true });
         cy.intercept('POST', '**/AnalisisController.php?action=validar_imagen').as('validar');

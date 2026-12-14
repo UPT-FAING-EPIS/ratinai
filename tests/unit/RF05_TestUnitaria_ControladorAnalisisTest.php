@@ -2,35 +2,32 @@
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../../controllers/AnalisisController.php';
-require_once __DIR__ . '/../../models/AnalisisModel.php';
-require_once __DIR__ . '/../../models/PacienteModel.php';
 
 class RF05_TestUnitaria_ControladorAnalisisTest extends TestCase {
     private $analisisController;
-    private $analisisModelMock;
-    private $pacienteModelMock;
+    private $serverBefore;
+    private $postBefore;
+    private $filesBefore;
+    private $sessionBefore;
 
     protected function setUp(): void {
-        $this->analisisController = new AnalisisController();
-
-        // Mock dependencies
-        $this->analisisModelMock = $this->createMock(AnalisisModel::class);
-        $this->pacienteModelMock = $this->createMock(PacienteModel::class);
-
-        // Use reflection to set the private mocked model properties
-        $reflector = new ReflectionClass(AnalisisController::class);
-
-        $modelProperty = $reflector->getProperty('model');
-        $modelProperty->setAccessible(true);
-        $modelProperty->setValue($this->analisisController, $this->analisisModelMock);
+        $this->serverBefore = $_SERVER;
+        $this->postBefore = $_POST;
+        $this->filesBefore = $_FILES;
+        $this->sessionBefore = $_SESSION;
+        // Inyectar las dependencias antes de crear el controlador evita abrir MariaDB.
+        $this->analisisController = new AnalisisController(
+            $this->createMock(AnalisisModel::class),
+            $this->createMock(InformeClinicoModel::class)
+        );
     }
 
     protected function tearDown(): void {
-        // Clean up superglobals
-        $_SERVER = [];
-        $_POST = [];
-        $_FILES = [];
-        $_SESSION = [];
+        $_SERVER = $this->serverBefore;
+        $_POST = $this->postBefore;
+        $_FILES = $this->filesBefore;
+        $_SESSION = $this->sessionBefore;
+        http_response_code(200);
         parent::tearDown();
     }
 

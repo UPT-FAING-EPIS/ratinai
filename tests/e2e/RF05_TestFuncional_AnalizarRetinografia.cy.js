@@ -1,69 +1,89 @@
-describe('RF-05 y RF-10: análisis y validación retinal', () => {
-    const testImagePath = 'assets/images/retinopatia_normal.jpg';
-
-    function crearCarpetaDePrueba() {
-        const nombreCarpeta = `Cypress RF05 ${Date.now()}`;
-        cy.get('#carpeta-section').should('be.visible');
-        cy.get('#btn-toggle-new-folder').click();
-        cy.get('#new-folder-form').should('be.visible');
-        cy.get('#folder-name-input').type(nombreCarpeta);
-        cy.get('#folder-desc-input').type('Carpeta temporal creada por la prueba funcional.');
-        cy.get('#btn-create-folder').click();
-        cy.contains('#folder-grid .carpeta', nombreCarpeta).should('have.class', 'seleccionada');
-    }
-
+/** RF-05: flujo real de CNN. En Azure exige autorización explícita porque guarda un análisis. */
+describe('RF-05: analizar retinografía', () => {
     beforeEach(() => {
-        cy.visit('views/auth/login.php');
-        cy.get('#email').type('medico@hospital.com');
-        cy.get('#password').type('admin123');
-        cy.get('button[type="submit"]').click();
-        cy.url().should('include', '/views/medico/dashboard.php');
-        cy.visit('views/medico/nuevoanalisis.php');
-    });
-
-    it('should allow a doctor to perform a retinal analysis and get a "normal" result', () => {
-        cy.get('#dni-input').type('12345678');
-        cy.get('#btn-buscar-paciente').click();
-        cy.get('#paciente-result').should('contain.text', 'Paciente');
-        cy.get('#ojo-input').select('derecho');
-        crearCarpetaDePrueba();
-
-        cy.get('input[type="file"]').selectFile(testImagePath, { force: true });
-
-        cy.get('#preview-image-element').should('be.visible');
-        cy.get('#file-name').should('contain.text', 'retinopatia_normal.jpg');
-        cy.get('#validate-btn').should('not.be.disabled').click();
-        cy.get('#resultado-validacion-cnn', { timeout: 30000 }).should('have.class', 'aprobada');
-        cy.get('#validacion-contenido-cnn').should('contain.text', 'Retinografía');
-        cy.get('#validacion-calidad-cnn').should('contain.text', 'Evaluable');
-        cy.get('#analysis-section').should('be.visible');
-        cy.get('#analyze-btn').then($button => {
-            if ($button.is(':disabled')) {
-                cy.contains('#analysis-section', 'no está disponible').should('be.visible');
-                return;
+        cy.env(['RF05_TEST_DATA_OK', 'RF05_ALLOW_PRODUCTION', 'MED_EMAIL', 'MED_PASSWORD', 'RF05_PATIENT_DNI']).then(env => {
+            if (String(env.RF05_TEST_DATA_OK) !== '1' || !env.MED_EMAIL || !env.MED_PASSWORD || !/^\d{8}$/.test(String(env.RF05_PATIENT_DNI || ''))) {
+                throw new Error('Configure RF05_TEST_DATA_OK=1, MED_EMAIL, MED_PASSWORD y RF05_PATIENT_DNI de pruebas.');
             }
-            cy.wrap($button).click();
-            cy.get('#result-col', { timeout: 15000 }).should('be.visible');
-
-            cy.get('#result-title').should('contain.text', 'Normal');
-            cy.get('#estado-retinografia').should('contain.text', 'Retinografía confirmada');
-            cy.get('#estado-calidad').should('contain.text', 'Evaluable');
-            cy.get('button[data-valoracion="coincido"]').click();
-            cy.get('#texto-informe', { timeout: 15000 }).should('not.be.disabled').and('not.have.value', '');
-            cy.get('#btn-aprobar-informe').should('not.be.disabled').click();
-            cy.get('#btn-pdf', { timeout: 15000 }).should('be.visible');
+            if (new URL(Cypress.config('baseUrl')).hostname.endsWith('.azurewebsites.net') && String(env.RF05_ALLOW_PRODUCTION) !== '1') {
+                throw new Error('RF-05 crea un análisis en Azure: defina RF05_ALLOW_PRODUCTION=1 solo con autorización explícita.');
+            }
+            cy.visit('/views/auth/login.php');
+            cy.get('#email').type(env.MED_EMAIL);
+            cy.get('#password').type(env.MED_PASSWORD, { log: false });
+            cy.get('#login-form').submit();
+            cy.visit('/views/medico/nuevoanalisis.php');
+            cy.get('#dni-input').type(env.RF05_PATIENT_DNI);
+            cy.get('#btn-buscar-paciente').click();
+            cy.get('#paciente-result').should('contain.text', 'Paciente');
+            cy.get('#ojo-input').select('derecho');
         });
     });
 
-    it('rechaza una imagen no retinal antes de habilitar la clasificación clínica', () => {
-        cy.get('#dni-input').type('12345678');
-        cy.get('#btn-buscar-paciente').click();
-        cy.get('#ojo-input').select('izquierdo');
-        crearCarpetaDePrueba();
-        cy.get('input[type="file"]').selectFile('assets/images/logo_retinai_fondo_blanco.png', { force: true });
-        cy.get('#validate-btn').should('not.be.disabled').click();
-        cy.get('#resultado-validacion-cnn', { timeout: 30000 }).should('have.class', 'rechazada');
-        cy.get('#validacion-contenido-cnn').should('contain.text', 'No retinal');
+    it('valida la imagen y guarda el resultado de la CNN', () => {
+        cy.get('#file-input').selectFile('assets/images/retinopatia_normal.jpg', { force: true });
+        cy.intercept('POST', '**/AnalisisController.php?action=validar_imagen').as('validar');
+        cy.get('#validate-btn').click();
+        cy.wait('@validar').its('response.body.data.validacion.es_evaluable').should('eq', true);
+        cy.get('#resultado-validacion-cnn').should('have.class', 'aprobada');
+        cy.get('#analysis-section').should('be.visible');
+
+        cy.intercept('POST', '**/AnalisisController.php?action=analizar').as('analizar');
+        cy.get('#analyze-btn').click();
+        cy.wait('@analizar').then(({ response }) => {
+            expect(response.statusCode).to.eq(200);
+            expect(response.body.success).to.eq(true);
+            expect(response.body.data.id_analisis).to.be.greaterThan(0);
+            for (const categoria of ['normal', 'diabetes', 'glaucoma', 'catarata']) {
+                expect(response.body.data.probabilidades[categoria]).to.be.a('number');
+            }
+        });
+        cy.get('#result-col').should('be.visible');
+        cy.get('#estado-retinografia').should('contain.text', 'Retinografía confirmada');
+        cy.get('#estado-calidad').should('contain.text', 'Evaluable');
+    });
+
+    it('valida retinografías anonimizadas de ambos ojos', () => {
+        cy.intercept('POST', '**/AnalisisController.php?action=validar_imagen').as('validar');
+        for (const [archivo, ojo] of [
+            ['tests/10003_left.jpeg', 'izquierdo'],
+            ['tests/10003_right.jpeg', 'derecho'],
+        ]) {
+            cy.get('#ojo-input').select(ojo);
+            cy.get('#file-input').selectFile(archivo, { force: true });
+            cy.get('#validate-btn').should('not.be.disabled').click();
+            cy.wait('@validar').then(({ response }) => {
+                expect(response.statusCode).to.eq(200);
+                expect(response.body.data.validacion.es_retinografia, archivo).to.eq(true);
+                expect(response.body.data.validacion.es_evaluable, archivo).to.eq(true);
+            });
+            cy.get('#resultado-validacion-cnn').should('have.class', 'aprobada');
+        }
+    });
+
+    it('rechaza una fotografía no retinal antes de analizar', () => {
+        cy.get('#file-input').selectFile('tests/no retinografia images.jpg', { force: true });
+        cy.intercept('POST', '**/AnalisisController.php?action=validar_imagen').as('validar');
+        cy.get('#validate-btn').click();
+        cy.wait('@validar').then(({ response }) => {
+            expect(response.statusCode).to.eq(200);
+            expect(response.body.data.validacion.es_retinografia).to.eq(false);
+            expect(response.body.data.validacion.es_evaluable).to.eq(false);
+        });
+        cy.get('#resultado-validacion-cnn').should('have.class', 'rechazada');
+        cy.get('#analysis-section').should('not.be.visible');
+    });
+
+    it('rechaza una imagen ajena a retina antes de analizar', () => {
+        cy.get('#file-input').selectFile('assets/images/logo_retinai_fondo_blanco.png', { force: true });
+        cy.intercept('POST', '**/AnalisisController.php?action=validar_imagen').as('validar');
+        cy.get('#validate-btn').click();
+        cy.wait('@validar').then(({ response }) => {
+            expect(response.statusCode).to.eq(200);
+            expect(response.body.data.validacion.es_retinografia, 'la imagen no retinal se rechaza').to.eq(false);
+            expect(response.body.data.validacion.es_evaluable, 'la imagen rechazada no se clasifica').to.eq(false);
+        });
+        cy.get('#resultado-validacion-cnn').should('have.class', 'rechazada');
         cy.get('#analysis-section').should('not.be.visible');
     });
 });

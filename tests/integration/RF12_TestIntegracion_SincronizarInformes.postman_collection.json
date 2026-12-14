@@ -1,0 +1,165 @@
+{
+  "info": {
+    "name": "RetinAI - RF12 - SincronizarInformes",
+    "description": "Solo entorno aislado con proveedor Google Drive u OneDrive de pruebas. sync_id debe señalar una sincronización fallida de un informe aprobado perteneciente al centro del ADM. El reintento crea o reemplaza el archivo remoto.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://ratinai.local"
+    },
+    {
+      "key": "admin_email",
+      "value": ""
+    },
+    {
+      "key": "admin_password",
+      "value": ""
+    },
+    {
+      "key": "establishment_id",
+      "value": ""
+    },
+    {
+      "key": "sync_id",
+      "value": ""
+    },
+    {
+      "key": "report_id",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "01 - Autenticar cuenta de pruebas",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/controllers/AuthController.php?action=login",
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "email",
+              "value": "{{admin_email}}",
+              "type": "text"
+            },
+            {
+              "key": "password",
+              "value": "{{admin_password}}",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "protocolProfileBehavior": {
+        "followRedirects": false
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Sesión del rol esperado', function () {",
+              "  pm.response.to.have.status(302);",
+              "  pm.expect(pm.response.headers.get('Location')).to.include('views/admin/index.php');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 - Confirmar sincronización fallida",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/views/admin/integraciones.php?establecimiento={{establishment_id}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "['establishment_id', 'sync_id', 'report_id'].forEach(key => { if (!pm.variables.get(key)) throw new Error('Falta ' + key); });"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Informe pendiente de reintento', function () {",
+              "  pm.response.to.have.status(200);",
+              "  const html = pm.response.text();",
+              "  pm.expect(html).to.include('data-id=\"' + pm.variables.get('sync_id') + '\"');",
+              "  pm.expect(html).to.include('#' + pm.variables.get('report_id'));",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 - Reintentar envío documental",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/controllers/IntegracionController.php?action=reintentar",
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "id_establecimiento",
+              "value": "{{establishment_id}}",
+              "type": "text"
+            },
+            {
+              "key": "id_sincronizacion",
+              "value": "{{sync_id}}",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Sincronización remota completada', function () {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.json().success).to.eql(true);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 - Confirmar estado completado",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/views/admin/integraciones.php?establecimiento={{establishment_id}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('El informe ya no ofrece reintento', function () {",
+              "  pm.response.to.have.status(200);",
+              "  const html = pm.response.text();",
+              "  pm.expect(html).to.include('#' + pm.variables.get('report_id'));",
+              "  pm.expect(html).not.to.include('data-id=\"' + pm.variables.get('sync_id') + '\"');",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

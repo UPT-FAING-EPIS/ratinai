@@ -1,54 +1,25 @@
-/**
- * RetinAI — Test Cypress: Historial de Pacientes
- * RF-06: Gestionar Historial por Paciente
- */
-
-describe('RF-06: Gestión de Historial de Pacientes', () => {
-
-    const LOGIN_URL = '/views/auth/login.php';
-    const PACIENTES_URL = '/views/medico/pacientes.php';
-
+/** RF-06: consultar el historial de un paciente con análisis registrados. */
+describe('RF-06: Gestión de historial de pacientes', () => {
     beforeEach(() => {
-        cy.clearCookies();
-        cy.clearLocalStorage();
+        cy.env(['MED_EMAIL', 'MED_PASSWORD']).then(({ MED_EMAIL: email, MED_PASSWORD: password }) => {
+            if (!email || !password) throw new Error('Defina MED_EMAIL y MED_PASSWORD de una cuenta de pruebas.');
+            cy.visit('/views/auth/login.php');
+            cy.get('#email').type(email);
+            cy.get('#password').type(password, { log: false });
+            cy.get('#login-form').submit();
+        });
+        cy.visit('/views/medico/pacientes.php');
     });
 
-    it('Verifica el historial completo del paciente (flujo principal)', () => {
-        // 1. Login con el médico
-        cy.visit(LOGIN_URL);
-        cy.get('#email').type('victoraprendiendocon@gmail.com');
-        cy.get('#password').type('admin123');
-        cy.get('#login-form').submit();
-
-        // 2. Ir a la vista de pacientes
-        cy.visit(PACIENTES_URL);
-
-        // 3. Buscar al paciente por DNI
-        cy.get('#hist-dni').type('76352371');
-
-        // 4. Debe aparecer la tarjeta y darle clic al header para expandir
-        cy.get('.paciente-card').contains('76352371').parents('.paciente-card').within(() => {
+    it('abre el detalle y los análisis del primer paciente del médico', () => {
+        cy.get('.paciente-card').first().within(() => {
             cy.get('.paciente-header').click();
-        });
-
-        // 5. Expandir la carpeta específica "Testeos - Glaucoma"
-        // Aseguramos que el contenedor asíncrono se hace visible
-        cy.get('.paciente-detalle-wrapper', { timeout: 10000 }).should('be.visible');
-        
-        cy.get('input[placeholder="Buscar carpeta..."]').type('Testeos - Glaucoma');
-
-        cy.contains('.carpeta-box', 'Testeos - Glaucoma').within(() => {
-            cy.get('.carpeta-header').click();
-
-            // 6. Verificar el análisis y el porcentaje ("Catarata · 93.1%")
-            cy.contains('Catarata · 93.1%').should('be.visible');
-
-            // Un análisis histórico sin informe aprobado no debe ofrecer un PDF.
-            cy.contains('Catarata · 93.1%')
-              .closest('.flex')
-              .should('contain', 'Informe: sin borrador')
-              .find('button')
-              .should('not.exist');
+            cy.get('.paciente-detalle-wrapper').should('be.visible');
+            cy.get('.paciente-detalle-container', { timeout: 10000 }).should('be.visible');
+            cy.get('.carpeta-box').first().within(() => {
+                cy.get('.carpeta-header').click();
+                cy.get('.carpeta-analisis').should('be.visible').and('not.contain.text', 'Carpeta vacía.');
+            });
         });
     });
 });

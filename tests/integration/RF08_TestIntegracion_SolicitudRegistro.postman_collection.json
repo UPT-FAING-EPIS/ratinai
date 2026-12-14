@@ -1,0 +1,148 @@
+{
+  "info": {
+    "name": "RetinAI - RF08 - Solicitud de registro de establecimiento",
+    "description": "Ejecutar solo en una base de pruebas con SMTP de pruebas. Pasos: 1) configurar contact_email y credenciales SAD; 2) ejecutar las solicitudes 01 a 03; 3) copiar el código recibido a verification_code; 4) ejecutar 04 a 06 en la misma sesión de Postman. La solicitud 04 crea un registro pendiente con datos sintéticos. No ejecutar toda la colección sin completar el código.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://ratinai.local" },
+    { "key": "contact_email", "value": "" },
+    { "key": "verification_code", "value": "" },
+    { "key": "superadmin_email", "value": "" },
+    { "key": "superadmin_password", "value": "" },
+    { "key": "test_ruc", "value": "" },
+    { "key": "test_center_name", "value": "" },
+    { "key": "test_dni", "value": "87654321" },
+    { "key": "evidence_png", "value": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lXcAAAAASUVORK5CYII=" }
+  ],
+  "item": [
+    {
+      "name": "01 - Abrir formulario público",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('test_ruc')) pm.collectionVariables.set('test_ruc', '20' + String(Date.now()).slice(-9));",
+              "if (!pm.collectionVariables.get('test_center_name')) pm.collectionVariables.set('test_center_name', 'Centro RF08 ' + pm.collectionVariables.get('test_ruc'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('RF08: el formulario público está disponible', function () {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.text()).to.include('id=\"form-solicitud\"');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": { "method": "GET", "url": "{{base_url}}/views/auth/solicitud_registro.php" }
+    },
+    {
+      "name": "02 - Rechazar correo inválido antes de SMTP",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/controllers/SolicitudController.php?action=send_code",
+        "body": { "mode": "urlencoded", "urlencoded": [
+          { "key": "correo", "value": "correo-invalido", "type": "text" },
+          { "key": "nombres", "value": "Solicitante de prueba", "type": "text" }
+        ] }
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('RF08: un correo inválido no genera código', function () {",
+        "  pm.response.to.have.status(200);",
+        "  const body = pm.response.json();",
+        "  pm.expect(body.success).to.eql(false);",
+        "  pm.expect(body.message).to.match(/Correo inválido/i);",
+        "});"
+      ] } }]
+    },
+    {
+      "name": "03 - Enviar código al correo de prueba",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/controllers/SolicitudController.php?action=send_code",
+        "body": { "mode": "urlencoded", "urlencoded": [
+          { "key": "correo", "value": "{{contact_email}}", "type": "text" },
+          { "key": "nombres", "value": "Solicitante de prueba", "type": "text" }
+        ] }
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('RF08: el código fue enviado por SMTP de pruebas', function () {",
+        "  pm.response.to.have.status(200);",
+        "  pm.expect(pm.response.json().success).to.eql(true);",
+        "});"
+      ] } }]
+    },
+    {
+      "name": "04 - Enviar solicitud verificada",
+      "protocolProfileBehavior": { "followRedirects": true },
+      "event": [
+        { "listen": "prerequest", "script": { "type": "text/javascript", "exec": [
+          "if (!/^\\d{6}$/.test(pm.collectionVariables.get('verification_code') || '')) throw new Error('Copie el código de seis dígitos recibido en verification_code antes de enviar.');"
+        ] } },
+        { "listen": "test", "script": { "type": "text/javascript", "exec": [
+          "pm.test('RF08: la solicitud se registra y muestra confirmación', function () {",
+          "  pm.response.to.have.status(200);",
+          "  pm.expect(pm.response.text()).to.include('Su solicitud ha sido enviada correctamente.');",
+          "  pm.expect(pm.response.text()).not.to.include('id=\"server-error-box\"');",
+          "});"
+        ] } }
+      ],
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/controllers/SolicitudController.php?action=solicitar",
+        "body": { "mode": "urlencoded", "urlencoded": [
+          { "key": "nombre_centro", "value": "{{test_center_name}}", "type": "text" },
+          { "key": "direccion", "value": "Av. Prueba 123", "type": "text" },
+          { "key": "tipo", "value": "privado", "type": "text" },
+          { "key": "ruc", "value": "{{test_ruc}}", "type": "text" },
+          { "key": "dni_titular", "value": "{{test_dni}}", "type": "text" },
+          { "key": "nombres_titular", "value": "Titular", "type": "text" },
+          { "key": "apellidos_titular", "value": "Prueba", "type": "text" },
+          { "key": "telefono", "value": "999999999", "type": "text" },
+          { "key": "correo_contacto", "value": "{{contact_email}}", "type": "text" },
+          { "key": "codigo_verificacion", "value": "{{verification_code}}", "type": "text" },
+          { "key": "evidencia_1_b64", "value": "{{evidence_png}}", "type": "text" },
+          { "key": "evidencia_1_nombre", "value": "evidencia-prueba.png", "type": "text" }
+        ] }
+      }
+    },
+    {
+      "name": "05 - Autenticar Super Admin de pruebas",
+      "protocolProfileBehavior": { "followRedirects": false },
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/controllers/AuthController.php?action=login",
+        "body": { "mode": "urlencoded", "urlencoded": [
+          { "key": "email", "value": "{{superadmin_email}}", "type": "text" },
+          { "key": "password", "value": "{{superadmin_password}}", "type": "text" }
+        ] }
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('RF08: Super Admin autenticado', function () {",
+        "  pm.response.to.have.status(302);",
+        "  pm.expect(pm.response.headers.get('Location')).to.include('views/superadmin/index.php');",
+        "});"
+      ] } }]
+    },
+    {
+      "name": "06 - Confirmar solicitud pendiente en la bandeja",
+      "request": { "method": "GET", "url": "{{base_url}}/views/superadmin/SolicitudesRegistro.php" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('RF08: el Super Admin puede revisar la solicitud creada', function () {",
+        "  pm.response.to.have.status(200);",
+        "  const html = pm.response.text();",
+        "  pm.expect(html).to.include(pm.collectionVariables.get('test_ruc'));",
+        "  pm.expect(html).to.include(pm.collectionVariables.get('test_center_name'));",
+        "});"
+      ] } }]
+    }
+  ]
+}

@@ -1,0 +1,142 @@
+{
+  "info": {
+    "name": "RetinAI - RF04 - Aprobar y asignar establecimiento",
+    "description": "Solo en BD y SMTP aislados. Un ADM de prueba solicita un centro sintético, el SAD lo aprueba y el mismo ADM comprueba su asignación. Crea registros permanentes; no repetir con el mismo RUC.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://ratinai.local" },
+    { "key": "admin_email", "value": "" },
+    { "key": "admin_password", "value": "" },
+    { "key": "superadmin_email", "value": "" },
+    { "key": "superadmin_password", "value": "" },
+    { "key": "test_owner_dni", "value": "12345678" },
+    { "key": "test_ruc", "value": "" },
+    { "key": "test_center_name", "value": "" },
+    { "key": "request_id", "value": "" },
+    { "key": "evidence_png", "value": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lXcAAAAASUVORK5CYII=" }
+  ],
+  "item": [
+    {
+      "name": "01 - Autenticar ADM solicitante",
+      "protocolProfileBehavior": { "followRedirects": false },
+      "request": { "method": "POST", "url": "{{base_url}}/controllers/AuthController.php?action=login", "body": { "mode": "urlencoded", "urlencoded": [
+        { "key": "email", "value": "{{admin_email}}" }, { "key": "password", "value": "{{admin_password}}" }
+      ] } },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('ADM autenticado', function () {",
+        "  pm.response.to.have.status(302);",
+        "  pm.expect(pm.response.headers.get('Location')).to.include('views/admin/index.php');",
+        "});"
+      ] } }]
+    },
+    {
+      "name": "02 - Solicitar centro de prueba como ADM",
+      "protocolProfileBehavior": { "followRedirects": false },
+      "event": [
+        { "listen": "prerequest", "script": { "type": "text/javascript", "exec": [
+          "if (!/^\\d{8}$/.test(pm.variables.get('test_owner_dni') || '')) throw new Error('Configure test_owner_dni ficticio de 8 dígitos.');",
+          "const ruc = '20' + String(Date.now() % 1000000000).padStart(9, '0');",
+          "pm.collectionVariables.set('test_ruc', ruc);",
+          "pm.collectionVariables.set('test_center_name', 'Centro RF04 ' + ruc);"
+        ] } },
+        { "listen": "test", "script": { "type": "text/javascript", "exec": [
+          "pm.test('Solicitud enviada para revisión', function () {",
+          "  pm.response.to.have.status(302);",
+          "  pm.expect(pm.response.headers.get('Location')).to.include('views/admin/misestablecimientos.php');",
+          "});"
+        ] } }
+      ],
+      "request": { "method": "POST", "url": "{{base_url}}/controllers/SolicitudController.php", "body": { "mode": "urlencoded", "urlencoded": [
+        { "key": "action", "value": "solicitar_admin" },
+        { "key": "nombre_centro", "value": "{{test_center_name}}" },
+        { "key": "direccion", "value": "Av. Prueba 123" },
+        { "key": "tipo", "value": "privado" },
+        { "key": "ruc", "value": "{{test_ruc}}" },
+        { "key": "dni_titular", "value": "{{test_owner_dni}}" },
+        { "key": "nombres_titular", "value": "Titular" },
+        { "key": "apellidos_titular", "value": "Prueba" },
+        { "key": "telefono", "value": "999999999" },
+        { "key": "evidencia_1_b64", "value": "{{evidence_png}}" },
+        { "key": "evidencia_1_nombre", "value": "evidencia-prueba.png" }
+      ] } }
+    },
+    {
+      "name": "03 - Autenticar SAD revisor",
+      "protocolProfileBehavior": { "followRedirects": false },
+      "request": { "method": "POST", "url": "{{base_url}}/controllers/AuthController.php?action=login", "body": { "mode": "urlencoded", "urlencoded": [
+        { "key": "email", "value": "{{superadmin_email}}" }, { "key": "password", "value": "{{superadmin_password}}" }
+      ] } },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('SAD autenticado', function () {",
+        "  pm.response.to.have.status(302);",
+        "  pm.expect(pm.response.headers.get('Location')).to.include('views/superadmin/index.php');",
+        "});"
+      ] } }]
+    },
+    {
+      "name": "04 - Encontrar solicitud pendiente",
+      "request": { "method": "GET", "url": "{{base_url}}/views/superadmin/SolicitudesRegistro.php" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Solicitud aparece pendiente para el SAD', function () {",
+        "  pm.response.to.have.status(200);",
+        "  const row = pm.response.text().split('<tr data-fila').map(x => x.split('</tr>')[0]).find(x => x.includes(pm.variables.get('test_center_name')) && x.includes(pm.variables.get('test_ruc')));",
+        "  pm.expect(row).to.be.a('string');",
+        "  pm.expect(row).to.include('data-estado=\"pendiente\"');",
+        "  const match = row.match(/DetalleRegistroEstablecimiento\\.php\\?id=(\\d+)/);",
+        "  pm.expect(match).not.to.be.null;",
+        "  pm.collectionVariables.set('request_id', match[1]);",
+        "});"
+      ] } }]
+    },
+    {
+      "name": "05 - Aprobar solicitud y asignar ADM",
+      "protocolProfileBehavior": { "followRedirects": false },
+      "request": { "method": "POST", "url": "{{base_url}}/controllers/SolicitudController.php", "body": { "mode": "urlencoded", "urlencoded": [
+        { "key": "action", "value": "aprobar" }, { "key": "id", "value": "{{request_id}}" }
+      ] } },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Aprobación redirige a la bandeja', function () {",
+        "  pm.response.to.have.status(302);",
+        "  pm.expect(pm.response.headers.get('Location')).to.include('views/superadmin/SolicitudesRegistro.php');",
+        "});"
+      ] } }]
+    },
+    {
+      "name": "06 - Confirmar solicitud aprobada",
+      "request": { "method": "GET", "url": "{{base_url}}/views/superadmin/SolicitudesRegistro.php" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('La solicitud pasó a aprobada', function () {",
+        "  pm.response.to.have.status(200);",
+        "  const row = pm.response.text().split('<tr data-fila').map(x => x.split('</tr>')[0]).find(x => x.includes(pm.variables.get('test_center_name')) && x.includes(pm.variables.get('test_ruc')));",
+        "  pm.expect(row).to.include('data-estado=\"aprobado\"');",
+        "});"
+      ] } }]
+    },
+    {
+      "name": "07 - Volver a autenticar ADM asignado",
+      "protocolProfileBehavior": { "followRedirects": false },
+      "request": { "method": "POST", "url": "{{base_url}}/controllers/AuthController.php?action=login", "body": { "mode": "urlencoded", "urlencoded": [
+        { "key": "email", "value": "{{admin_email}}" }, { "key": "password", "value": "{{admin_password}}" }
+      ] } },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('ADM puede volver a entrar', function () {",
+        "  pm.response.to.have.status(302);",
+        "  pm.expect(pm.response.headers.get('Location')).to.include('views/admin/index.php');",
+        "});"
+      ] } }]
+    },
+    {
+      "name": "08 - Confirmar centro asignado al ADM",
+      "request": { "method": "GET", "url": "{{base_url}}/views/admin/misestablecimientos.php" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('El centro aprobado aparece entre los centros a cargo', function () {",
+        "  pm.response.to.have.status(200);",
+        "  const html = pm.response.text();",
+        "  pm.expect(html).to.include('class=\"est-card-title\">' + pm.variables.get('test_center_name'));",
+        "  pm.expect(html).to.include(pm.variables.get('test_ruc'));",
+        "});"
+      ] } }]
+    }
+  ]
+}

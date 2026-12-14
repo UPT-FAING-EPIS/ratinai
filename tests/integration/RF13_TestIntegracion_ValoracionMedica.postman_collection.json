@@ -1,0 +1,217 @@
+{
+  "info": {
+    "name": "RetinAI - RF13 - ValoracionMedica",
+    "description": "Usa un análisis evaluable propio del médico en base aislada. Prueba validación, evaluación posterior y discrepancia con motivo; los cambios persisten en la fila de valoración de ese análisis.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://ratinai.local"
+    },
+    {
+      "key": "doctor_email",
+      "value": ""
+    },
+    {
+      "key": "doctor_password",
+      "value": ""
+    },
+    {
+      "key": "analysis_id",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "01 - Autenticar cuenta de pruebas",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/controllers/AuthController.php?action=login",
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "email",
+              "value": "{{doctor_email}}",
+              "type": "text"
+            },
+            {
+              "key": "password",
+              "value": "{{doctor_password}}",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "protocolProfileBehavior": {
+        "followRedirects": false
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Sesión del rol esperado', function () {",
+              "  pm.response.to.have.status(302);",
+              "  pm.expect(pm.response.headers.get('Location')).to.include('views/medico/index.php');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 - Rechazar discrepancia sin motivo",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/controllers/AnalisisController.php?action=valorar_resultado",
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "id_analisis",
+              "value": "{{analysis_id}}",
+              "type": "text"
+            },
+            {
+              "key": "valoracion",
+              "value": "discrepo",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('analysis_id')) throw new Error('Falta analysis_id de prueba.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('El motivo es obligatorio al discrepar', function () {",
+              "  pm.response.to.have.status(422);",
+              "  pm.expect(pm.response.json().error).to.include(\"motivo\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 - Posponer valoración",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/controllers/AnalisisController.php?action=valorar_resultado",
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "id_analisis",
+              "value": "{{analysis_id}}",
+              "type": "text"
+            },
+            {
+              "key": "valoracion",
+              "value": "evaluar_despues",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Se puede evaluar después', function () {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.json().success).to.eql(true);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 - Guardar discrepancia razonada",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/controllers/AnalisisController.php?action=valorar_resultado",
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "id_analisis",
+              "value": "{{analysis_id}}",
+              "type": "text"
+            },
+            {
+              "key": "valoracion",
+              "value": "discrepo",
+              "type": "text"
+            },
+            {
+              "key": "motivo",
+              "value": "Interpretación médica diferente",
+              "type": "text"
+            },
+            {
+              "key": "comentario",
+              "value": "Control de prueba; requiere revisión clínica.",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Discrepancia registrada', function () {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.json().success).to.eql(true);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 - Confirmar valoración persistida",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/controllers/AnalisisController.php?action=datos_pdf&id_analisis={{analysis_id}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('La discrepancia se conserva y la CNN no cambia', function () {",
+              "  pm.response.to.have.status(200);",
+              "  const analisis = pm.response.json().analisis;",
+              "  pm.expect(analisis.valoracion).to.eql('discrepo');",
+              "  pm.expect(analisis.motivo_valoracion).to.eql('Interpretación médica diferente');",
+              "  pm.expect(analisis.resultado_principal).to.be.oneOf(['normal', 'diabetes', 'glaucoma', 'catarata']);",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

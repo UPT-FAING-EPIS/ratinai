@@ -1,0 +1,125 @@
+{
+  "info": {
+    "name": "RetinAI - RF11 - CompararControles",
+    "description": "Dos análisis precargados del mismo médico, paciente, carpeta y ojo. El tercer caso usa dos veces el mismo ID para comprobar que no se compara un único control.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://ratinai.local"
+    },
+    {
+      "key": "doctor_email",
+      "value": ""
+    },
+    {
+      "key": "doctor_password",
+      "value": ""
+    },
+    {
+      "key": "first_analysis_id",
+      "value": ""
+    },
+    {
+      "key": "second_analysis_id",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "01 - Autenticar cuenta de pruebas",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/controllers/AuthController.php?action=login",
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "email",
+              "value": "{{doctor_email}}",
+              "type": "text"
+            },
+            {
+              "key": "password",
+              "value": "{{doctor_password}}",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "protocolProfileBehavior": {
+        "followRedirects": false
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Sesión del rol esperado', function () {",
+              "  pm.response.to.have.status(302);",
+              "  pm.expect(pm.response.headers.get('Location')).to.include('views/medico/index.php');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 - Comparar dos controles válidos",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/controllers/AnalisisController.php?action=comparar&id_primero={{first_analysis_id}}&id_segundo={{second_analysis_id}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('first_analysis_id') || !pm.variables.get('second_analysis_id')) throw new Error('Faltan controles de prueba.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Comparación conserva contexto', function () {",
+              "  pm.response.to.have.status(200);",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.success).to.eql(true);",
+              "  pm.expect(body.controles).to.have.length(2);",
+              "  pm.expect(body.controles[0].ojo).to.eql(body.controles[1].ojo);",
+              "  pm.expect(body.versiones_diferentes).to.eql(body.controles[0].version_modelo !== body.controles[1].version_modelo);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 - Rechazar un solo control duplicado",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/controllers/AnalisisController.php?action=comparar&id_primero={{first_analysis_id}}&id_segundo={{first_analysis_id}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('No se compara un análisis consigo mismo', function () {",
+              "  pm.response.to.have.status(422);",
+              "  pm.expect(pm.response.json().success).to.eql(false);",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

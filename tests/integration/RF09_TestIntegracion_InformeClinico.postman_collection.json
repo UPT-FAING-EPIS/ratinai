@@ -1,0 +1,241 @@
+{
+  "info": {
+    "name": "RetinAI - RF09 - InformeClinico",
+    "description": "Solo en BD aislada. analysis_id debe ser un análisis evaluable del médico sin informe previo. Generar, editar y aprobar crea PDF y sincronización; no repetir con el mismo ID.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://ratinai.local"
+    },
+    {
+      "key": "doctor_email",
+      "value": ""
+    },
+    {
+      "key": "doctor_password",
+      "value": ""
+    },
+    {
+      "key": "analysis_id",
+      "value": ""
+    },
+    {
+      "key": "report_text",
+      "value": "Informe clínico de prueba revisado por el médico. Resultado referencial; la interpretación médica es independiente."
+    }
+  ],
+  "item": [
+    {
+      "name": "01 - Autenticar cuenta de pruebas",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/controllers/AuthController.php?action=login",
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "email",
+              "value": "{{doctor_email}}",
+              "type": "text"
+            },
+            {
+              "key": "password",
+              "value": "{{doctor_password}}",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "protocolProfileBehavior": {
+        "followRedirects": false
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Sesión del rol esperado', function () {",
+              "  pm.response.to.have.status(302);",
+              "  pm.expect(pm.response.headers.get('Location')).to.include('views/medico/index.php');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 - Generar borrador del análisis",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/controllers/AnalisisController.php?action=generar_borrador",
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "id_analisis",
+              "value": "{{analysis_id}}",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('analysis_id')) throw new Error('Falta analysis_id sin informe previo.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Borrador generado y editable', function () {",
+              "  pm.response.to.have.status(200);",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.success).to.eql(true);",
+              "  pm.expect(body.informe.estado).to.eql('borrador');",
+              "  pm.expect(body.informe.texto_editado.length).to.be.above(0);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 - Guardar corrección médica",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/controllers/AnalisisController.php?action=guardar_borrador",
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "id_analisis",
+              "value": "{{analysis_id}}",
+              "type": "text"
+            },
+            {
+              "key": "texto_informe",
+              "value": "{{report_text}}",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Texto corregido guardado', function () {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.json().success).to.eql(true);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 - Confirmar borrador persistido",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/controllers/AnalisisController.php?action=generar_borrador",
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "id_analisis",
+              "value": "{{analysis_id}}",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('La corrección persiste', function () {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.json().informe.texto_editado).to.eql(pm.variables.get(\"report_text\"));",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 - Aprobar informe",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/controllers/AnalisisController.php?action=aprobar_informe",
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "id_analisis",
+              "value": "{{analysis_id}}",
+              "type": "text"
+            },
+            {
+              "key": "texto_informe",
+              "value": "{{report_text}}",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Informe aprobado con PDF', function () {",
+              "  pm.response.to.have.status(200);",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.success).to.eql(true);",
+              "  pm.expect(body.id_informe).to.be.above(0);",
+              "  pm.expect(body.estado_sincronizacion).to.be.oneOf(['local', 'completada', 'fallida']);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 - Descargar PDF aprobado",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/controllers/AnalisisController.php?action=descargar_informe&id_analisis={{analysis_id}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('PDF aprobado descargable', function () {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/pdf');",
+              "  pm.expect(pm.response.text().slice(0, 5)).to.eql('%PDF-');",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

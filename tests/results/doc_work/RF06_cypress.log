@@ -1,0 +1,54 @@
+
+
+====================================================================================================
+
+  (Run Starting)
+
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │ Cypress:        15.16.0                                                                        │
+  │ Browser:        Electron 138 (headless)                                                        │
+  │ Node Version:   v22.16.0 (C:\Users\Gabriela\scoop\apps\nvm\current\nodejs\nodejs\node.exe)     │
+  │ Specs:          1 found (RF06_TestFuncional_HistorialPacientes.cy.js)                          │
+  │ Searched:       D:\CICLO 10\ratinai\tests\e2e\RF06_TestFuncional_HistorialPacientes.cy.js      │
+  └────────────────────────────────────────────────────────────────────────────────────────────────┘
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                                                                    
+  Running:  RF06_TestFuncional_HistorialPacientes.cy.js                                     (1 of 1)
+
+
+  RF-06: Gestión de historial de pacientes
+    √ abre el detalle y los análisis del primer paciente del médico (7105ms)
+
+
+  1 passing (7s)
+
+
+  (Results)
+
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │ Tests:        1                                                                                │
+  │ Passing:      1                                                                                │
+  │ Failing:      0                                                                                │
+  │ Pending:      0                                                                                │
+  │ Skipped:      0                                                                                │
+  │ Screenshots:  0                                                                                │
+  │ Video:        false                                                                            │
+  │ Duration:     7 seconds                                                                        │
+  │ Spec Ran:     RF06_TestFuncional_HistorialPacientes.cy.js                                      │
+  └────────────────────────────────────────────────────────────────────────────────────────────────┘
+
+
+====================================================================================================
+
+  (Run Finished)
+
+
+       Spec                                              Tests  Passing  Failing  Pending  Skipped  
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │ √  RF06_TestFuncional_HistorialPacient      00:07        1        1        -        -        - │
+  │    es.cy.js                                                                                    │
+  └────────────────────────────────────────────────────────────────────────────────────────────────┘
+    √  All specs passed!                        00:07        1        1        -        -        -  
+

@@ -1,16 +1,15 @@
 ' ============================================================
-' RETINAI — Diagramas de Secuencia
-' Nivel de Diseño (Clases Concretas · Métodos · Tecnologías)
-' Stack: PHP puro · MySQL/PostgreSQL en Railway · Flask API (TF Lite)
+' RETINAI — Diagramas de Secuencia SAD
+' Nivel de diseño: vistas, controladores, modelos, servicios y datos
+' Stack vigente: PHP MVC · MySQL/MariaDB · FastAPI · TensorFlow Lite CNN v2
+' Cobertura: RF-01 a RF-13 / CU-01 a CU-13
 ' ============================================================
 
-
 ' ============================================================
-' RF-01: Crear Cuenta de Oftalmólogo
+' RF-01: Crear cuenta médica
 ' ============================================================
-@startuml RF01_Diseno_CrearCuentaOftalmologo
-title RF-01: Crear Cuenta de Oftalmólogo [Diseño]
-
+@startuml RF01_CrearCuentaMedica
+title RF-01: Crear cuenta médica [Diseño SAD]
 skinparam backgroundColor #FFFFFF
 skinparam sequenceArrowThickness 1.5
 skinparam roundcorner 5
@@ -20,182 +19,72 @@ skinparam ArrowColor #000000
 skinparam SequenceLifeLineBorderColor #888888
 
 actor "Administrador" as ADM
-
 boundary "views/admin/\ncreate_doctor.php" as V
-control "controllers/\nDoctorController.php\n::createDoctor()" as C
-control "services/\nMailService.php\n::sendTempPassword()" as MS
-entity "models/\nDoctorModel.php" as E
-database "Railway DB\n(tablas: usuarios, maestro)" as BD
+control "controllers/DoctorController.php\n::createDoctor()" as C
+control "utils/PasswordHelper.php\n::generateTemp(12)" as PH
+entity "models/DoctorModel.php" as M
+control "services/MailService.php\n::sendTempPassword()" as MAIL
+database "MySQL / MariaDB\n(usuarios, establecimientos, maestro)" as DB
 
-== POST controllers/DoctorController.php?action=create ==
-
-ADM -> V : Envía formulario\nPOST: nombre, correo, cmp,\nespecialidad, esp_nueva, password_temp
-V -> C : HTTP POST a DoctorController::createDoctor()
-
-C -> C : Extrae y limpia campos.\nValida obligatorios y formato email.\nValida longitud de password_temp (>= 6)
-
-alt Campos vacíos o inválidos
-    C -> C : $_SESSION['flash_errors'] = [...]
-    C --> V : HTTP 302 Redirect a\nviews/admin/create_doctor.php
-    V --> ADM : Muestra alertas de error\ncon $_SESSION['flash_errors']
+ADM -> V : Envía POST {nombre,correo,cmp,especialidad,\nesp_nueva,establecimiento_id,password_override}
+V -> C : DoctorController.php?action=create
+C -> C : require_role('ADM')\nValida campos, email y establecimiento
+alt Datos inválidos
+    C -> C : flash_errors + old_post
+    C --> V : 302 create_doctor.php
+    V --> ADM : Muestra errores y conserva datos
 else Datos válidos
-    C -> E : DoctorModel::existsByEmail($correo)\nDoctorModel::existsByCMP($cmp)
-    E -> BD : SELECT id FROM usuarios\nWHERE correo=? / cmp=? LIMIT 1
-    BD --> E : row / false
-    E --> C : true / false
-
-    alt Correo o CMP ya registrado
-        C -> C : $_SESSION['flash_errors'] = [...]
-        C --> V : HTTP 302 Redirect a\nviews/admin/create_doctor.php
-        V --> ADM : Muestra alertas de duplicidad
-    else Disponibles
-        alt especialidad == '__nueva__'
-            C -> E : DoctorModel::addSpecialty($esp_nueva)
-            E -> BD : INSERT INTO maestro (tipo, codigo,\ndescripcion, orden) VALUES (...)
-        end
-        
-        C -> C : $hash = password_hash(\n  $password_temp, PASSWORD_BCRYPT\n)
-        C -> E : DoctorModel::create([\n  'nombre' => $nombre,\n  'email' => $correo,\n  'cmp' => $cmp,\n  'especialidad' => $especialidad_final,\n  'password' => $hash,\n  'establecimiento_id' => $est_id\n])
-        E -> BD : INSERT INTO usuarios (nombre, correo,\npassword, rol_codigo, cmp, especialidad,\nestablecimiento_id, activo, es_password_temporal)\nVALUES (?, ?, ?, 'MED', ?, ?, ?, 1, 1)
-        BD --> E : INSERT OK — lastInsertId()
-        E --> C : $lastInsertId
-
-        C -> MS : MailService::sendTempPassword(\n  $correo, $nombre, $password_temp\n)
-
-        alt SMTP responde 250 OK
-            MS --> C : return true
-            C -> C : $_SESSION['flash_success'] = \n"Cuenta creada. Contraseña enviada..."
-            C --> V : HTTP 302 Redirect a\nviews/admin/doctor.php
-            V --> ADM : Muestra tabla con el nuevo\nmédico y alerta verde de éxito
-        else SMTP falla / sin configurar
-            MS --> C : return false
-            C -> C : $_SESSION['flash_success'] = "Creado exitosamente..."\n$_SESSION['flash_temp_pass'] = $password_temp
-            C --> V : HTTP 302 Redirect a\nviews/admin/create_doctor.php
-            V --> ADM : Muestra alerta de éxito y\ncuadro azul con la contraseña\ntemporal para entrega manual
-        end
+    alt password_override vacío
+        C -> PH : generateTemp(12)
+        PH --> C : $password_temp
+    else Contraseña proporcionada
+        C -> C : $password_temp=$password_override
     end
-end
-
-@enduml
-
-
-' ============================================================
-' RF-02: Iniciar Sesión
-' ============================================================
-@startuml RF02_Diseno_IniciarSesion
-title RF-02: Iniciar Sesión [Diseño]
-
-skinparam backgroundColor #FFFFFF
-skinparam sequenceArrowThickness 1.5
-skinparam roundcorner 5
-skinparam ParticipantBackgroundColor #FFFFFF
-skinparam ParticipantBorderColor #000000
-skinparam ArrowColor #000000
-skinparam SequenceLifeLineBorderColor #888888
-
-actor "Usuario\n(Médico / Admin / SuperAdmin)" as USR
-
-boundary "views/auth/\nlogin.php" as V_LOGIN
-boundary "views/auth/\nchange_password.php" as V_CP
-control "controllers/\nAuthController.php\n::login()" as C
-control "controllers/\nAuthController.php\n::changePassword()" as C_CP
-entity "models/\nAuthModel.php" as E
-database "Railway DB\n(tabla: usuarios)" as BD
-
-== GET views/auth/login.php ==
-
-USR -> V_LOGIN : HTTP GET views/auth/login.php
-V_LOGIN --> USR : HTTP 200 — Formulario:\n<form method="POST"\n  action="...AuthController.php?action=login">\n  <input name="email">\n  <input name="password" type="password">\n  (muestra $_SESSION['login_error'] si existe)
-
-== POST controllers/AuthController.php?action=login ==
-
-USR -> V_LOGIN : Submit formulario\nPOST: email, password
-V_LOGIN -> C : HTTP POST AuthController.php?action=login
-
-C -> C : $email = trim($_POST['email'] ?? '')\n$password = $_POST['password'] ?? ''\nif (empty($email) || empty($password)):
-
-alt Campos vacíos
-    C -> C : $_SESSION['login_error'] =\n  "Por favor ingrese correo y contraseña."
-    C --> V_LOGIN : HTTP 302 Redirect\n→ views/auth/login.php
-    V_LOGIN --> USR : Muestra alerta de error
-else Campos presentes
-    C -> E : AuthModel::getUserByEmail($email)
-    E -> BD : SELECT * FROM usuarios\nWHERE correo = :correo\nAND activo = 1 LIMIT 1
-    BD --> E : row / false
-    E --> C : $user[] / false
-
-    alt Usuario no encontrado (false)
-        C -> C : $_SESSION['login_error'] =\n  "Credenciales incorrectas. Verifique\n  su correo y contraseña."
-        C --> V_LOGIN : HTTP 302 Redirect\n→ views/auth/login.php
-        V_LOGIN --> USR : Muestra alerta de error genérico
-    else Usuario encontrado
-        C -> C : password_verify($password, $user['password'])
-
-        alt Hash no coincide
-            C -> C : $_SESSION['login_error'] =\n  "Credenciales incorrectas..."
-            C --> V_LOGIN : HTTP 302 Redirect\n→ views/auth/login.php
-            V_LOGIN --> USR : Muestra alerta de error genérico
-        else Hash coincide
-            C -> C : Verifica $user['activo'] == 1
-
-            alt activo == 0
-                C -> C : $_SESSION['login_error'] =\n  "Su cuenta aún no ha sido aprobada\n  por el administrador."
-                C --> V_LOGIN : HTTP 302 Redirect\n→ views/auth/login.php
-                V_LOGIN --> USR : Muestra alerta cuenta inactiva
-            else activo == 1 — Sesión exitosa
-                C -> E : AuthModel::updateLastAccess($user['id'])
-                E -> BD : UPDATE usuarios\nSET ultimo_acceso = NOW()\nWHERE id = :id
-                BD --> E : OK
-
-                C -> C : $_SESSION['user_id'] = $user['id']\n$_SESSION['rol_codigo'] = $user['rol_codigo']\n$_SESSION['nombre'] = $user['nombre']\n$_SESSION['establecimiento_id'] = $user['establecimiento_id']\n$_SESSION['es_password_temporal'] = (bool)$user['es_password_temporal']\n$_SESSION['last_activity'] = time()
-
-                alt $user['es_password_temporal'] == true
-                    C --> V_LOGIN : HTTP 302 Redirect\n→ views/auth/change_password.php
-                    V_LOGIN --> USR : Redirige a pantalla de\ncambio de contraseña obligatorio
-
-                    == POST controllers/AuthController.php?action=change_password ==
-
-                    USR -> V_CP : Ingresa nueva contraseña\ny confirmación
-                    V_CP -> C_CP : HTTP POST AuthController.php?action=change_password
-                    C_CP -> C_CP : $nueva = $_POST['nueva_password']\n$confirma = $_POST['confirma_password']\nif (strlen($nueva) < 6):
-
-                    alt Contraseña < 6 chars
-                        C_CP -> C_CP : $_SESSION['cp_error'] =\n  "La contraseña debe tener al menos 6 caracteres."
-                        C_CP --> V_CP : HTTP 302 Redirect\n→ views/auth/change_password.php
-                        V_CP --> USR : Muestra mensaje de error
-                    else Contraseñas no coinciden
-                        C_CP -> C_CP : if ($nueva !== $confirma):\n  $_SESSION['cp_error'] =\n  "Las contraseñas no coinciden."
-                        C_CP --> V_CP : HTTP 302 Redirect
-                        V_CP --> USR : Muestra mensaje de error
-                    else Contraseña válida
-                        C_CP -> C_CP : $hash = password_hash($nueva, PASSWORD_BCRYPT)
-                        C_CP -> E : AuthModel::updatePassword(\n  $_SESSION['user_id'], $hash)
-                        E -> BD : UPDATE usuarios\nSET password = :password,\nes_password_temporal = 0\nWHERE id = :id
-                        BD --> E : UPDATE OK
-                        C_CP -> C_CP : $_SESSION['es_password_temporal'] = false\nredirectByRole($_SESSION['rol_codigo'])
-                        C_CP --> V_CP : HTTP 302 Redirect según rol
-                        V_CP --> USR : Accede al panel correspondiente
-                    end
-
-                else $user['es_password_temporal'] == false
-                    C -> C : redirectByRole($user['rol_codigo']):\n  'SAD' → views/superadmin/index.php\n  'ADM' → views/admin/index.php\n  'MED' → views/medico/index.php
-                    C --> V_LOGIN : HTTP 302 Redirect según rol
-                    V_LOGIN --> USR : Accede al panel correspondiente
-                end
+    C -> DB : SELECT COUNT(*) FROM establecimientos\nWHERE id=$est_id_form AND id_usuario=$user_id
+    DB --> C : 0 / 1
+    alt Establecimiento no autorizado
+        C --> V : 302 + flash_errors
+    else Establecimiento autorizado
+        C -> M : existsByEmail($correo)
+        M -> DB : SELECT id FROM usuarios WHERE correo=:correo LIMIT 1
+        DB --> M : row / false
+        M --> C : bool
+        C -> M : existsByCMP($cmp)
+        M -> DB : SELECT id FROM usuarios WHERE cmp=:cmp\nAND rol_codigo='MED' LIMIT 1
+        DB --> M : row / false
+        M --> C : bool
+        alt Correo o CMP duplicado
+            C --> V : 302 + flash_errors + old_post
+            V --> ADM : Informa duplicidad
+        else Datos únicos
+            opt especialidad == '__nueva__'
+                C -> M : addSpecialty($esp_nueva)
+                M -> DB : INSERT maestro\n(tipo='TIPO_ESPECIALIDAD',codigo,descripcion,orden=50)
+            end
+            C -> C : password_hash($password_temp,PASSWORD_BCRYPT)
+            C -> M : create({nombre,email,cmp,especialidad,\npassword,establecimiento_id})
+            M -> DB : INSERT usuarios (...,rol_codigo='MED',\nactivo=1,es_password_temporal=1)
+            DB --> M : lastInsertId()
+            M --> C : id_usuario
+            C -> MAIL : sendTempPassword($correo,$nombre,$password_temp)
+            MAIL --> C : bool $mail_sent
+            alt Correo enviado
+                C --> V : 302 doctor.php + flash_success
+                V --> ADM : Cuenta activa con "Clave temporal"
+            else Fallo de correo
+                C --> V : 302 create_doctor.php +\nflash_success + flash_temp_pass
+                V --> ADM : Muestra clave para entrega manual
             end
         end
     end
 end
-
 @enduml
 
-
 ' ============================================================
-' RF-03: Gestionar Médicos Activos del Establecimiento
+' RF-02: Iniciar sesión
 ' ============================================================
-@startuml RF03_Diseno_GestionarMedicos_Actualizado
-title RF-03: Gestionar Médicos Activos del Establecimiento [Diseño Actualizado]
-
+@startuml RF02_IniciarSesion
+title RF-02: Iniciar sesión y cambiar contraseña temporal [Diseño SAD]
 skinparam backgroundColor #FFFFFF
 skinparam sequenceArrowThickness 1.5
 skinparam roundcorner 5
@@ -204,787 +93,757 @@ skinparam ParticipantBorderColor #000000
 skinparam ArrowColor #000000
 skinparam SequenceLifeLineBorderColor #888888
 
-actor "Administrador\n(Frontend)" as ADM
-
-boundary "views/admin/\ndoctor.php" as V
-boundary "Pop-up DOM\n#modal-edit" as MEdit
-boundary "Pop-up DOM\n#modal-reset" as MReset
-control "controllers/\nDoctorController.php\n::editDoctor()\n::resetPassword()\n::deactivate()" as C
-control "utils/\nPasswordHelper.php\n::generateTemp()" as PH
-control "services/\nMailService.php\n::sendResetPassword()" as MS
-entity "models/\nDoctorModel.php" as E
-database "Railway DB\n(tabla: usuarios)" as BD
-
-== GET views/admin/doctor.php ==
-
-ADM -> V : HTTP GET /admin/doctor.php
-V -> E : DoctorModel::getActiveDoctorsByEstablishments($est_ids[])
-E -> BD : SELECT u.id, u.nombre, u.correo, u.cmp,\nu.especialidad, u.ultimo_acceso,\nu.es_password_temporal, u.establecimiento_id,\ne.nombre AS est_nombre\nFROM usuarios u\nLEFT JOIN establecimientos e ON e.id=u.establecimiento_id\nWHERE u.rol_codigo='MED' AND u.activo=1\nAND u.establecimiento_id IN (?) ORDER BY e.nombre, u.nombre
-BD --> E : rows[] (PDO::FETCH_ASSOC)
-E --> V : array $activos
-V --> ADM : HTTP 200 OK HTML\nRenderiza <table id="doctorsTable">\nModales #modal-edit y #modal-reset\nembebidos en el mismo doctor.php
-
-== POST controllers/DoctorController.php?action=edit ==
-
-ADM -> V : Clic "Editar" en la tabla
-V -> MEdit : Despliega modal de edición
-ADM -> MEdit : Ingresa nuevos datos y hace submmit
-MEdit -> C : fetch('?action=edit') via FormData\n{edit_id: int, nombre: string, correo: string,\n cmp: string, especialidad: string}
-C -> E : DoctorModel::existsByEmail($correo, $edit_id)
-E -> BD : SELECT id FROM usuarios\nWHERE correo=? AND id!=? LIMIT 1
-BD --> E : row / false
-E --> C : boolean
-
-alt existsByEmail == true
-
-    C --> MEdit : HTTP 200 Content-Type: application/json\n{"success": false, "message": "El correo ya está en uso por otro médico."}
-    MEdit --> ADM : JavaScript muestra toastify/alerta de error
-
-else existsByEmail == false
-
-    C -> E : DoctorModel::existsByCMP($cmp, $edit_id)
-    E -> BD : SELECT id FROM usuarios WHERE cmp=?\nAND rol_codigo='MED' AND id!=?\nLIMIT 1
-    BD --> E : row / false
-    E --> C : boolean
-
-    alt existsByCMP == true
-
-        C --> MEdit : HTTP 200 Content-Type: application/json\n{"success": false, "message": "El CMP ya está en uso por otro médico."}
-        MEdit --> ADM : JavaScript muestra toastify/alerta de error
-
-    else existsByCMP == false
-
-        C -> E : DoctorModel::updateDoctor($edit_id, $est_id, $data)
-        E -> BD : UPDATE usuarios SET nombre=?, correo=?,\ncmp=?, especialidad=? WHERE id=?\nAND establecimiento_id=? AND rol_codigo='MED'
-        BD --> E : PDOStatement::execute() OK
-        E --> C : boolean true
-
-        C --> MEdit : HTTP 200 Content-Type: application/json\n{"success": true}
-        MEdit -> V : Cierra modal y dispara\nwindow.location.reload()
-        V --> ADM : Toastify "Médico actualizado exitosamente"
-
-    end
-end
-
-== POST controllers/DoctorController.php?action=reset ==
-
-ADM -> V : Clic "Resetear contraseña" en la tabla
-V -> MReset : Despliega modal de confirmación
-ADM -> MReset : Clic "Confirmar"
-MReset -> C : fetch('?action=reset') via FormData\n{reset_id: int}
-C -> E : DoctorModel::findById($reset_id, $est_id)
-E -> BD : SELECT * FROM usuarios WHERE id=? AND establecimiento_id=?
-BD --> E : row(doctor)
-E --> C : array $doctor (contiene email, nombre)
-
-C -> PH : PasswordHelper::generateTemp(8)
-PH --> C : string $tempPass (ej. A1B2c3D4)
-
-C -> C : $hash = password_hash($tempPass, PASSWORD_BCRYPT)
-
-C -> E : DoctorModel::resetPassword($reset_id, $est_id, $hash)
-E -> BD : UPDATE usuarios SET password=?, es_password_temporal=1\nWHERE id=? AND establecimiento_id=?
-BD --> E : PDOStatement::execute() OK
-E --> C : boolean true
-
-C -> MS : MailService::sendResetPassword($doctor['correo'], $doctor['nombre'], $tempPass)
-MS -> MS : PHPMailer::send() a SMTP
-MS --> C : boolean
-
-alt Mailer successfully sent
-
-    C --> MReset : HTTP 200 Content-Type: application/json\n{"success": true}
-    MReset -> V : Cierra modal y dispara\nwindow.location.reload()
-    V --> ADM : Tabla recargada con Toastify de éxito
-
-else Mailer threw Exception
-
-    C --> MReset : HTTP 200 Content-Type: application/json\n{"success": false, "message": "No se pudo enviar el correo de recuperación..."}
-    MReset --> ADM : JavaScript muestra toastify de error
-
-end
-
-== POST controllers/DoctorController.php?action=deactivate ==
-
-ADM -> V : Form submit nativo <form method="POST">
-V -> C : HTTP POST payload: {target_id: int}
-C -> E : DoctorModel::deactivate($target_id, $est_id)
-E -> BD : UPDATE usuarios SET activo=0 WHERE id=?\nAND establecimiento_id=? AND rol_codigo='MED'
-BD --> E : PDOStatement::execute() OK
-E --> C : boolean true
-
-C -> C : $_SESSION['flash_success'] = "médico desactivado"
-C --> V : HTTP 302 Redirect Location: doctor.php
-V --> ADM : Renderiza tabla sin médico desactivado
-
-@enduml
-
-' ============================================================
-' RF-04: Habilitar Establecimiento
-' ============================================================
-@startuml RF04_Diseno_HabilitarEstablecimiento
-title RF-04: Habilitar Establecimiento [Diseño]
-
-skinparam backgroundColor #FFFFFF
-skinparam sequenceArrowThickness 1.5
-skinparam roundcorner 5
-skinparam ParticipantBackgroundColor #FFFFFF
-skinparam ParticipantBorderColor #000000
-skinparam ArrowColor #000000
-skinparam SequenceLifeLineBorderColor #888888
-
-actor "Super Administrador" as SADM
-
-boundary "views/superadmin/\ncreate_establishment.php" as V
-control "controllers/\nEstablishmentController.php\n::create()" as C
-control "services/\nMailService.php\n::sendTempPassword()" as MS
-entity "models/\nEstablishment.php" as EE
-entity "models/\nAdmin.php" as EA
-database "Railway DB\n(tablas: establishments,\nadmins)" as BD
-
-== POST /superadmin/establishments/create ==
-
-SADM -> V : Envía formulario\nPOST: nombre, direccion, tipo,\nadmin_nombre, admin_email
-V -> C : EstablishmentController::create(\n  $nombre, $direccion, $tipo,\n  $adminNombre, $adminEmail\n)
-
-C -> C : Validator::required([\n  'nombre','direccion','tipo',\n  'adminNombre','adminEmail'\n])\nValidator::email($adminEmail)
-
-alt Datos incompletos o inválidos
-    C --> V : return ['error' =>\n  'Campos inválidos', 'fields' => [...]]
-    V --> SADM : HTTP 422 — Resalta campos\ncon error
-else Datos válidos
-    C -> EE : Establishment::create([\n  'nombre'     => $nombre,\n  'direccion'  => $direccion,\n  'tipo'       => $tipo,\n  'estado'     => 'activo',\n  'created_at' => now()\n])
-    EE -> BD : INSERT INTO establishments\n(nombre, direccion, tipo,\nestado, created_at)\nVALUES (?, ?, ?, 'activo', NOW())
-    BD --> EE : INSERT OK — lastInsertId()
-    EE --> C : $establishmentId
-
-    C -> C : $tempPass =\n  PasswordHelper::generateTemp(12)\n$hash =\n  password_hash($tempPass,\n  PASSWORD_BCRYPT)
-    C -> EA : Admin::create([\n  'nombre'           => $adminNombre,\n  'email'            => $adminEmail,\n  'password'         => $hash,\n  'is_temp_pass'     => true,\n  'rol'              => 'administrador',\n  'estado'           => 'activo',\n  'establishment_id' => $establishmentId,\n  'created_at'       => now()\n])
-    EA -> BD : INSERT INTO admins\n(nombre, email, password,\nis_temp_pass, rol, estado,\nestablishment_id, created_at)\nVALUES (?, ?, ?, 1,\n'administrador', 'activo', ?, NOW())
-    BD --> EA : INSERT OK
-    EA --> C : $adminId
-
-    C -> MS : MailService::sendTempPassword(\n  $adminEmail, $adminNombre,\n  $tempPass\n)
-    MS --> C : return true / false
-
-    C --> V : return ['success' =>\n  'Establecimiento y administrador\n  creados correctamente']
-    V --> SADM : HTTP 201 — "Establecimiento registrado\ny Administrador asignado\ncorrectamente"
-end
-
-@enduml
-
-' ============================================================
-' RF-07: Recuperar Código de Historial por DNI
-' ============================================================
-@startuml RF07_Diseno_RecuperarCodigoHistorial
-title RF-07: Recuperar Código de Historial por DNI [Diseño]
-
-skinparam backgroundColor #FFFFFF
-skinparam sequenceArrowThickness 1.5
-skinparam roundcorner 5
-skinparam ParticipantBackgroundColor #FFFFFF
-skinparam ParticipantBorderColor #000000
-skinparam ArrowColor #000000
-skinparam SequenceLifeLineBorderColor #888888
-
-actor "Médico Oftalmólogo" as MED
-
-boundary "views/analysis/\nrecover_history.php" as V
-control "controllers/\nPatientController.php\n::recoverHistoryCode()" as C
-entity "models/\nPatient.php" as E
-database "Railway DB\n(tabla: patients)" as BD
-
-== GET /patients/recover-code ==
-
-MED -> V : Accede a\n"Recuperar código de historial"\ndesde el módulo de análisis
-V --> MED : HTTP 200 — Muestra campo\npara ingresar DNI
-
-== POST /patients/recover-code ==
-
-MED -> V : Envía formulario\nPOST: dni
-V -> C : PatientController::recoverHistoryCode(\n  $dni\n)
-
-C -> C : Validator::regex(\n  $dni, '/^\d{8}$/'\n)
-
-alt DNI con formato inválido
-    C --> V : return ['error' =>\n  'dni_invalido']
-    V --> MED : HTTP 422 — "Ingrese un DNI\nválido de 8 dígitos"
-else DNI válido
-    C -> E : Patient::findByDni($dni)
-    E -> BD : SELECT history_code\nFROM patients\nWHERE dni = ? LIMIT 1
-    BD --> E : row / null
-    E --> C : $patient / null
-
-    alt Paciente no encontrado
-        C --> V : return ['error' =>\n  'paciente_no_encontrado']
-        V --> MED : HTTP 404 — "No se encontró ningún\npaciente con ese DNI.\nVerifique el número o\nregistre al paciente\nen un nuevo análisis"
-    else Paciente encontrado
-        C --> V : return [\n  'history_code' =>\n  $patient['history_code']\n]
-        V --> MED : HTTP 200 — "El código de historial\nde este paciente es:\n[CÓDIGO]"
-        MED -> V : Anota el código\nde historial
-    end
-end
-
-@enduml
-
-
-' ============================================================
-' RF-08: Solicitar Registro de Centro Oftalmológico
-' ============================================================
-@startuml RF08_Diseno_RegistroCentroOftalmologico
-title RF-08: Solicitar Registro de Centro Oftalmológico y Aprobación [Diseño]
-
-skinparam backgroundColor #FFFFFF
-skinparam sequenceArrowThickness 1.5
-skinparam roundcorner 5
-skinparam ParticipantBackgroundColor #FFFFFF
-skinparam ParticipantBorderColor #000000
-skinparam ArrowColor #000000
-skinparam SequenceLifeLineBorderColor #888888
-
-actor "Titular del Centro\nOftalmológico" as DUENO
-actor "Super Administrador" as SADM
-
-boundary "index.php" as IDX
-boundary "views/auth/\nsolicitud_registro.php" as V_REG
-boundary "assets/js/auth/\nsolicitud_registro.js" as JS
-boundary "views/superadmin/\nSolicitudesRegistro.php" as V_SAD
-control "controllers/\nSolicitudController.php" as C
-control "services/\nMailService.php" as MS
-database "Railway DB" as BD
-
-== GET index.php ==
-
-DUENO -> IDX : Visita index.php
-IDX --> DUENO : HTTP 200 — Landing con botones:\n[Ingresar a la Plataforma]\n[Registrar centro oftalmológico]
-
-DUENO -> IDX : Clic <a href="views/auth/solicitud_registro.php"\nclass="btn btn-outline btn-lg">\n"Registrar centro oftalmológico"
-
-== GET views/auth/solicitud_registro.php ==
-
-IDX -> V_REG : HTTP GET views/auth/solicitud_registro.php
-V_REG -> V_REG : session_start()\nlee $_SESSION['solicitud_success']\ny $_SESSION['solicitud_error'] — luego unset()
-V_REG --> DUENO : HTTP 200 — Formulario:\n<form id="form-solicitud"\n  action="../../controllers/SolicitudController.php"\n  method="POST" enctype="multipart/form-data">\n  <input hidden name="action" value="solicitar">\n  <input hidden id="evidencia_1_b64">\n  <input hidden id="evidencia_1_nombre">\n  <input hidden id="evidencia_2_b64">\n  <input hidden id="evidencia_2_nombre">\n  Campos: nombre_centro, direccion,\n  tipo (radio publico|privado), ruc,\n  dni_titular, nombres_titular,\n  apellidos_titular, telefono,\n  correo_contacto + #btn-send-code\n  codigo_verificacion (hidden hasta enviar código)\n  #upload-area (drag&drop, JPG/PNG/PDF ≤200KB)
-V_REG --> DUENO : Carga <script\n  src="../../assets/js/auth/solicitud_registro.js">
-
-== Paso 1: Envío de código OTP (AJAX fetch) ==
-
-DUENO -> JS : Completa correo_contacto y nombres_titular\nClic en button#btn-send-code "Enviar código"
-JS -> JS : enviarCodigo():\n  correo = correo_contacto.value.trim()\n  nombres = nombres_titular.value.trim()\n  Valida regex /^[^\s@]+@[^\s@]+\.[^\s@]+$/\n  btn.disabled=true; btn.classList.add('loading')
-JS -> C : fetch('../../controllers/SolicitudController.php\n  ?action=send_code', {\n  method:'POST',\n  headers:{'Content-Type':\n    'application/x-www-form-urlencoded'},\n  body: 'correo='+encodeURIComponent(correo)\n        +'&nombres='+encodeURIComponent(nombres) })
-C -> C : $action = $_GET['action'] = 'send_code'\nhandleSendCode():\n  header('Content-Type: application/json')\n  $correo = trim($_POST['correo'])\n  $nombres = trim($_POST['nombres'] ?? 'Solicitante')\n  filter_var($correo, FILTER_VALIDATE_EMAIL)
-C -> C : $codigo = sprintf("%06d", mt_rand(1, 999999))\n$_SESSION['verification_code'] = $codigo\n$_SESSION['verification_email'] = $correo\n$_SESSION['verification_time'] = time()
-C -> MS : MailService::sendVerificationCode(\n  $correo, $nombres, $codigo)
-MS -> MS : PHPMailer SMTP:\nSubject: "RetinAI — Código de verificación para registro"\nBody: código en span monospace 34px + timer "10 min"
-MS --> C : return true / false
-
-alt SMTP responde 250 OK
-    C --> JS : echo json_encode(['success' => true])
-    JS -> JS : codeSent = true\nmostrarCodigoEnviado(correo):\n  #code-sent-msg.classList.add('show')\n  #code-input-wrap.classList.add('show')\n  inicia setInterval resend 60s\n  inicia setInterval expire 600s → "10:00"
-    JS --> DUENO : Muestra "Código enviado a {correo}."\n#codigo_verificacion visible con countdown
-else SMTP falla
-    C --> JS : json_encode(['success'=>false,\n  'message'=>'No se pudo enviar...'])
-    JS --> DUENO : errEl.textContent = message\nbtn-send-code.disabled = false
-end
-
-== Paso 2: Selección de evidencias (FileReader API) ==
-
-DUENO -> JS : Selecciona archivo(s) en #file-input\no arrastra sobre #upload-area (ondrop)
-JS -> JS : agregarArchivos(files[]):\n  Valida ALLOWED_TYPES:\n  ['image/jpeg','image/png','application/pdf']\n  Valida file.size <= 200*1024 bytes\n  Valida uploadedFiles.length < 2
-JS -> JS : leerComoBase64(file):\n  FileReader.readAsDataURL(file)\n  uploadedFiles.push({name,type,b64})\n  renderPreviews()\n  actualizarHiddenInputs():\n    #evidencia_1_b64.value = uploadedFiles[0]?.b64\n    #evidencia_1_nombre.value = uploadedFiles[0]?.name\n    #evidencia_2_b64.value = uploadedFiles[1]?.b64\n    #evidencia_2_nombre.value = uploadedFiles[1]?.name
-JS --> DUENO : Renderiza .file-preview-item\n(img preview si image/*, icono 📄 si PDF)\nBotón ✕ onclick="removerArchivo(idx)"
-
-== Paso 3: Submit del formulario ==
-
-DUENO -> JS : Clic en button#submit-btn "Enviar solicitud"
-JS -> JS : handleFormSubmit(e): e.preventDefault()\nValida nombre_centro (not empty)\nValida direccion (not empty)\nValida tipo = document.querySelector('input[name="tipo"]:checked')\nValida ruc: /^\d{11}$/\nValida dni: /^\d{8}$/\nValida nombres_titular, apellidos_titular (not empty)\nValida telefono: /^[\d\s\+\-\(\)]{7,15}$/\nValida correo regex\nValida codeSent === true\nValida codigo: /^\d{6}$/\nValida uploadedFiles.length >= 1
-
-alt Validación client-side falla
-    JS --> DUENO : fieldErr() → input.classList.add('error')\n#client-error-box.style.display='flex'\n"Por favor, complete todos los campos..."
-else Validación OK
-    JS -> JS : submitBtn.classList.add('loading')\nsubmitBtn.disabled = true
-    JS -> C : document.getElementById('form-solicitud').submit()\nHTTP POST controllers/SolicitudController.php\n  action=solicitar\n  nombre_centro, direccion, tipo (publico|privado),\n  ruc, dni_titular, nombres_titular,\n  apellidos_titular, telefono,\n  correo_contacto, codigo_verificacion,\n  evidencia_1_b64 (data:...;base64,...),\n  evidencia_1_nombre, evidencia_2_b64?, evidencia_2_nombre?
-end
-
-C -> C : $action = $_POST['action'] = 'solicitar'\nhandleSolicitar():\n  $nombre_centro = trim($_POST['nombre_centro'])\n  $ruc = trim($_POST['ruc'])\n  $correo_contacto = trim($_POST['correo_contacto'])\n  $codigo_verificacion = trim($_POST['codigo_verificacion'])\n  $evidencia_1_b64 = $_POST['evidencia_1_b64'] ?? null\n  ... (todos los campos)
-
-C -> C : Validaciones servidor:\n1) Todos los campos not empty\n2) $_SESSION['verification_code'] existe\n3) $_SESSION['verification_email'] == $correo_contacto\n4) time()-$_SESSION['verification_time'] <= 600\n5) $_SESSION['verification_code'] == $codigo_verificacion\n6) in_array($tipo,['publico','privado'])\n7) preg_match('/^\d{11}$/', $ruc)\n8) preg_match('/^\d{8}$/', $dni_titular)\n9) !empty($evidencia_1_b64)
-
-alt Alguna validación de servidor falla
-    C -> C : $_SESSION['solicitud_error'] = "mensaje"
-    C --> V_REG : HTTP 302 Location: views/auth/solicitud_registro.php
-    V_REG --> DUENO : Renderiza .alert-box.alert-danger con\nhtmlspecialchars($error_msg)
-else Todas las validaciones OK
-    C -> BD : (new Database())->getConnection()\nSELECT COUNT(*) FROM establecimientos\nWHERE ruc = ? → execute([$ruc])
-    BD --> C : 0
-    C -> BD : SELECT COUNT(*) FROM solicitudes_establecimiento\nWHERE ruc = ? AND estado IN ('pendiente','aprobado')
-    BD --> C : 0
-
-    alt RUC duplicado
-        C -> C : $_SESSION['solicitud_error'] = "Ya existe..."
-        C --> V_REG : HTTP 302 Redirect
-        V_REG --> DUENO : Muestra error
-    else RUC disponible
-        C -> BD : $stmt->prepare(\n  "INSERT INTO solicitudes_establecimiento\n   (nombre_centro, direccion, tipo, ruc,\n    dni_titular, nombres_titular, apellidos_titular,\n    telefono, correo_contacto,\n    evidencia_1, evidencia_1_nombre,\n    evidencia_2, evidencia_2_nombre,\n    estado, fecha_solicitud)\n   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'pendiente',NOW())")\n  ->execute([...13 valores...])
-        BD --> C : affected rows = 1
-        C -> C : unset($_SESSION['verification_code'],\n  $_SESSION['verification_email'],\n  $_SESSION['verification_time'])
-        C -> C : $_SESSION['solicitud_success'] =\n  "Su solicitud ha sido enviada correctamente.\n  El administrador revisará su información\n  y le notificará el resultado."
-        C --> V_REG : HTTP 302 Location: views/auth/solicitud_registro.php
-        V_REG --> DUENO : if($success_msg): renderiza .success-screen:\n  ✅ "¡Solicitud enviada!" + $success_msg\n  <a href="../../index.php">Volver al inicio</a>
-    end
-end
-
-== Aprobación — Super Administrador ==
-
-SADM -> V_SAD : HTTP GET views/superadmin/SolicitudesRegistro.php
-V_SAD -> V_SAD : require_role('SAD'):\n  verifica $_SESSION['rol_codigo']==='SAD'\n$user = current_user()\nlee y unset $_SESSION['solicitud_msg']
-V_SAD -> BD : SolicitudModel::getAllSolicitudesConOrigen()\nSELECT s.*, u.nombre AS nombre_usuario_solicitante\nFROM solicitudes_establecimiento s\nLEFT JOIN usuarios u ON u.id = s.id_usuario_solicitante\nORDER BY FIELD(s.estado,'pendiente','aprobado','rechazado'),\ns.fecha_solicitud DESC
-BD --> V_SAD : $solicitudes[]
-V_SAD -> BD : SolicitudModel::countPendientes()\nSELECT COUNT(*) FROM solicitudes_establecimiento\nWHERE estado='pendiente'
-BD --> V_SAD : int $cnt
-V_SAD --> SADM : HTTP 200 — <table.data-table>:\n  Columnas: Centro Oftalmológico, Titular,\n  Contacto (tel + email), Evidencias (btn-preview),\n  Fecha, Estado (badge-pending/approved/rejected),\n  Acciones [✓ Aprobar] [✗ Rechazar]\n  (solo si estado==='pendiente')\n  Carga: assets/js/dashboard/solicitudes.js\n  (modal preview base64 img/PDF)
-
-SADM -> V_SAD : Clic button.btn-approve "✓ Aprobar"\nconfirm('¿Aprobar esta solicitud, crear el\n  establecimiento y enviar correo al titular?')
-V_SAD -> C : <form method="POST"\n  action="{$base}controllers/SolicitudController.php">\nHTTP POST:\n  action=aprobar\n  id={$s['id']} (int)
-C -> C : require_role('SAD')\n$action = $_POST['action'] = 'aprobar'\nhandleAprobar():\n  $id = (int)($_POST['id'] ?? 0)
-C -> BD : SELECT * FROM solicitudes_establecimiento\nWHERE id = ? AND estado = 'pendiente'\n→ fetch(PDO::FETCH_ASSOC)
-BD --> C : $sol[] con todos los campos
-
-C -> BD : SELECT id FROM usuarios\nWHERE correo = ? AND rol_codigo = 'ADM'
-BD --> C : $usuario_existente_id / false
-
-alt ADM ya existe con ese correo
-    C -> BD : INSERT INTO establecimientos\n  (nombre, direccion, tipo, ruc, id_usuario)\n  VALUES (?, ?, ?, ?, $usuario_existente_id)
-    BD --> C : lastInsertId() → $establecimiento_id
-    C -> BD : UPDATE solicitudes_establecimiento\n  SET estado = 'aprobado' WHERE id = ?
-    C -> MS : MailService::sendSolicitudAprobada(\n  $sol['correo_contacto'],\n  $nombreCompleto, $sol['nombre_centro'])
-    MS -> MS : PHPMailer SMTP:\nSubject: "RetinAI — ¡Su solicitud fue aprobada!"
-    MS --> C : return bool
-else ADM nuevo — crear cuenta y establecimiento
-    C -> C : $tempPass = bin2hex(random_bytes(4))\n$hashPass = password_hash($tempPass, PASSWORD_DEFAULT)\n$nombreCompleto = trim($sol['nombres_titular']\n  . ' ' . $sol['apellidos_titular'])
-    C -> BD : INSERT INTO usuarios\n  (rol_codigo, establecimiento_id, nombre,\n   correo, password, es_password_temporal, activo)\n  VALUES ('ADM', NULL, ?, ?, ?, 1, 1)
-    BD --> C : lastInsertId() → $nuevo_usuario_id
-    C -> BD : INSERT INTO establecimientos\n  (nombre, direccion, tipo, ruc, id_usuario)\n  VALUES (?, ?, ?, ?, $nuevo_usuario_id)
-    BD --> C : lastInsertId() → $establecimiento_id
-    C -> BD : UPDATE usuarios\n  SET establecimiento_id = ?\n  WHERE id = $nuevo_usuario_id
-    C -> BD : UPDATE solicitudes_establecimiento\n  SET estado = 'aprobado' WHERE id = ?
-    C -> MS : MailService::sendSolicitudAprobada(\n  $sol['correo_contacto'],\n  $nombreCompleto, $sol['nombre_centro'])
-    MS -> MS : PHPMailer SMTP:\nSubject: "RetinAI — ¡Su solicitud fue aprobada!"
-    MS --> C : return bool
-    C -> MS : MailService::sendTempPassword(\n  $sol['correo_contacto'],\n  $nombreCompleto, $tempPass)
-    MS -> MS : PHPMailer SMTP:\nSubject: "Acceso a RetinAI - Su cuenta ha sido creada"\nBody: contraseña $tempPass en caja monospace\n+ <a href="login.php">Iniciar Sesión Ahora</a>
-    MS --> C : return bool
-end
-
-C -> C : $_SESSION['solicitud_msg'] =\n  "Solicitud aprobada. El centro\n  «{$sol['nombre_centro']}» ha sido registrado\n  y se enviaron las credenciales al titular."
-C --> V_SAD : HTTP 302 Location:\n  views/superadmin/SolicitudesRegistro.php
-V_SAD --> SADM : if($solicitud_msg): renderiza .alert-flash\n(background:#D1FAE5, border:#6EE7B7):\n  "Solicitud aprobada. El centro «...»..."
-
-@enduml
-
-' ============================================================
-' RF-04: Gestión de Centro Oftalmológico (Edición)
-' ============================================================
-@startuml RF04_Diseno_GestionCentroOftalmologico
-title RF-04: Gestión de Centro Oftalmológico (Edición) [Diseño]
-
-skinparam backgroundColor #FFFFFF
-skinparam sequenceArrowThickness 1.5
-skinparam roundcorner 5
-skinparam ParticipantBackgroundColor #FFFFFF
-skinparam ParticipantBorderColor #000000
-skinparam ArrowColor #000000
-skinparam SequenceLifeLineBorderColor #888888
-
-actor "Super Administrador" as SADM
-
-boundary "views/superadmin/\ndetalles_establecimientos.php" as V
-control "controllers/\nEstablecimientoController.php\n::updateEstablecimiento()" as C
-entity "models/\nEstablecimientoModel.php" as E
-control "services/\nMailService.php\n::sendEstablecimientoActualizado()" as MS
-database "Railway DB\n(establecimientos, usuarios)" as BD
-
-== GET views/superadmin/detalles_establecimientos.php?id={id} ==
-
-SADM -> V : HTTP GET ?id=1
-V -> V : require_role('SAD')
-V -> E : EstablecimientoModel::getById($id)
-E -> BD : SELECT * FROM establecimientos WHERE id = ?
-BD --> E : $establecimiento (fetch)
-E --> V : array $establecimiento
-
-V -> E : EstablecimientoModel::getAdminByEstablecimiento($id)
-E -> BD : SELECT id_usuario FROM establecimientos WHERE id = ?
-BD --> E : $row
-alt id_usuario presente
-    E -> BD : SELECT * FROM usuarios WHERE id = ?
-    BD --> E : $owner
-else Fallback
-    E -> BD : SELECT * FROM usuarios\nWHERE establecimiento_id = ? AND rol_codigo = 'ADM'
-    BD --> E : $admins[]
-end
-E --> V : array $admins[]
-
-V -> E : EstablecimientoModel::getMedicosByEstablecimiento($id)
-E -> BD : SELECT * FROM usuarios\nWHERE establecimiento_id = ? AND rol_codigo = 'MED'
-BD --> E : $medicos[]
-E --> V : array $medicos[]
-
-V --> SADM : HTTP 200 — Renderiza formulario\n<form action="controllers/EstablecimientoController.php?action=update">
-
-== POST controllers/EstablecimientoController.php?action=update ==
-
-SADM -> V : Submit <form method="POST">\n(id_establecimiento, nombre, direccion, tipo, ruc)
-V -> C : HTTP POST EstablecimientoController.php?action=update
-
-C -> C : require_role('SAD')\n$id = (int)$_POST['id_establecimiento']\n$nombre = trim($_POST['nombre'])
-
-alt nombre vacío
-    C -> C : $_SESSION['est_error'] = 'El nombre es obligatorio.'
-    C --> V : HTTP 302 Redirect ?id={id}
-    V --> SADM : Renderiza alerta roja (.alert-flash.alert-err)
-else Datos válidos
-    C -> E : EstablecimientoModel::update(\n  $id, $nombre, $direccion, $tipo, $ruc)
-    E -> BD : UPDATE establecimientos SET\nnombre=?, direccion=?, tipo=?, ruc=?\nWHERE id=?
-    BD --> E : execute() OK
-    E --> C : true
-
-    C -> E : EstablecimientoModel::getAdminByEstablecimiento($id)
-    E --> C : array $admins[]
-
-    loop foreach $admins as $adm
-        C -> MS : MailService::sendEstablecimientoActualizado(\n  $adm['correo'], $adm['nombre'], $nombre)
-        MS -> MS : PHPMailer SMTP:\nSubject: "RetinAI — Datos actualizados"
-        MS --> C : return bool
-    end
-
-    C -> C : $_SESSION['est_success'] = 'Establecimiento actualizado correctamente.'
-    C --> V : HTTP 302 Redirect ?id={id}
-    V --> SADM : Renderiza alerta verde (.alert-flash.alert-ok)
-end
-
-@enduml
-
-
-' ============================================================
-' RF-05: Procesar Análisis de Imagen Retinal
-' ============================================================
-@startuml RF05_Diseno_AnalisisRetinal_v2
-title RF-05: Procesar Análisis de Imagen Retinal [Diseño SAD]
-
-skinparam backgroundColor #FFFFFF
-skinparam sequenceArrowThickness 1.5
-skinparam roundcorner 5
-skinparam ParticipantBackgroundColor #FFFFFF
-skinparam ParticipantBorderColor #000000
-skinparam ArrowColor #000000
-skinparam SequenceLifeLineBorderColor #888888
-
-actor "Médico Oftalmólogo" as MED
-
-boundary "views/medico/nuevoanalisis.php" as V
-boundary "assets/js/medico_analisis.js" as JS
-control "controllers/AnalisisController.php" as C
-control "controllers/PacienteController.php" as CP
-control "controllers/CarpetaController.php" as CC
-entity "models/AnalisisModel.php" as EA
-entity "models/PacienteModel.php" as EP
-entity "models/CarpetaModel.php" as ECarp
-entity "API Flask (EC2)" as FLASK
-database "Railway DB" as BD
-
-== GET views/medico/nuevoanalisis.php ==
-
-MED -> V : HTTP GET nuevoanalisis.php
-V -> V : session_start(), require_auth(), require_role('MED')
-note right of V
-  **UI (Inputs y Botones):**
-  - #file-input, #drop-zone
-  - #dni-input, #btn-buscar-paciente
-  - #folder-name-input, #btn-create-folder
-  - #analyze-btn
-  - #diagnostico-input, #btn-save-final
-  - #btn-pdf
-end note
-V --> MED : Renderiza vista y carga JS
-
-== Paso 1: Carga y validación de la imagen (JavaScript cliente) ==
-
-MED -> JS : ondrop / onclick → #file-input.change\nFile seleccionado: retinografia.jpg|png
-JS -> JS : validateFile(file):\n  allowed = ['image/jpeg','image/png']\n  file.type ∈ allowed?\n  file.size <= 10 * 1024 * 1024?
-
-alt MIME no permitido
-    JS --> V : showError("Formato no permitido.\nPor favor sube una imagen JPG o PNG.")
-    V --> MED : Alerta roja visible — botón analyze-btn permanece disabled
-else Supera 10 MB
-    JS --> V : showError("El archivo supera el tamaño\nmáximo permitido de 10 MB.")
-    V --> MED : Alerta roja visible — botón analyze-btn permanece disabled
-else Archivo válido
-    JS -> JS : FileReader.readAsDataURL(file)\n→ preview-image-element.src = dataUrl\n→ file-name.textContent = file.name\n→ analyze-btn.disabled = false
-    JS --> V : Muestra #preview-area con imagen y nombre
-    V --> MED : Vista previa habilitada — botón "Analizar imagen" activo
-end
-
-== Paso 2: Identificación del paciente (AJAX fetch POST) ==
-
-MED -> JS : Ingresa DNI en #dni-input\ny hace clic en #btn-buscar-paciente
-JS -> CP : fetch('PacienteController.php?action=buscar_registrar')
-note right of CP
-  **Método:** PacienteController::buscar_registrar()
-  Valida DNI (8 dígitos)
-end note
-
-CP -> CP : $dni = trim($_POST['dni'])\nif (strlen($dni) !== 8 || !ctype_digit($dni)):
-
-alt DNI inválido
-    CP --> JS : json_encode(['success' => false, 'error' => 'DNI inválido'])
-    JS --> V : showError("Ingrese un DNI válido de 8 dígitos.")
-else DNI válido
-    CP -> EP : PacienteModel::buscarPorDNI($dni)
-    EP -> BD : SELECT id, dni, codigo_paciente\nFROM pacientes\nWHERE dni = ? LIMIT 1
-    BD --> EP : row / false
-    EP --> CP : $paciente / null
-
-    alt Paciente nuevo (null)
-        CP -> EP : PacienteModel::registrarPaciente($dni)
-        EP -> BD : INSERT INTO pacientes (dni, codigo_paciente)\nVALUES (?, CONCAT('PAC-', LPAD(id, 5, '0')))
-        BD --> EP : lastInsertId()
-        EP --> CP : $id
-        CP -> EP : PacienteModel::buscarPorDNI($dni)
-        EP --> CP : $paciente (con codigo_paciente)
-        CP --> JS : json_encode(['success' => true,\n  'paciente' => $paciente, 'nuevo' => true])
-        JS --> V : Muestra: "Paciente nuevo registrado."\nAlmacena window._pacienteId = id\nMuestra #carpeta-section con\nfetch carpetas vacío → folder-grid vacío
-    else Paciente ya registrado
-        CP --> JS : json_encode(['success' => true,\n  'paciente' => $paciente, 'nuevo' => false])
-        JS --> V : Muestra: "Paciente identificado correctamente."\nAlmacena window._pacienteId = id\nMuestra #carpeta-section\ny dispara carga de carpetas
-    end
-end
-
-== Paso 3: Carga y gestión de carpetas (AJAX) ==
-
-JS -> CC : fetch(BASE_URL + 'controllers/CarpetaController.php?action=listar')\nPOST: { id_paciente: _pacienteId }
-
-CC -> CC : checkSession()\n$id_paciente = (int)$_POST['id_paciente']\n$id_medico = (int)$_SESSION['user_id']
-CC -> ECarp : CarpetaModel::listarPorPaciente($id_paciente, $id_medico)
-ECarp -> BD : SELECT id, nombre, descripcion,\n  COUNT(a.id) AS total_analisis\nFROM carpetas c\nLEFT JOIN analisis a ON a.id_carpeta = c.id\nWHERE c.id_paciente = ? AND c.id_medico = ?\nGROUP BY c.id\nORDER BY c.nombre
-BD --> ECarp : rows[] / []
-ECarp --> CC : $carpetas[]
-CC --> JS : json_encode(['success' => true, 'carpetas' => $carpetas])
-JS --> V : Renderiza folder-grid con tarjetas\nde carpetas existentes del paciente
-
-alt Médico crea nueva carpeta
-    MED -> JS : Clic #btn-toggle-new-folder → abre #new-folder-form\nEscribe nombre en #folder-name-input\ny clic #btn-create-folder
-    JS -> CC : fetch(BASE_URL + 'controllers/CarpetaController.php?action=crear')\nPOST: { id_paciente, nombre, descripcion }
-    CC -> CC : checkSession()\nValida nombre not empty, strlen <= 100
-    CC -> ECarp : CarpetaModel::crear($id_paciente, $id_medico, $nombre, $descripcion)
-    ECarp -> BD : INSERT INTO carpetas\n(id_paciente, id_medico, nombre, descripcion)\nVALUES (?, ?, ?, ?)
-    BD --> ECarp : lastInsertId()
-    ECarp --> CC : $id_carpeta
-    CC -> ECarp : CarpetaModel::obtenerPorId($id_carpeta)
-    ECarp --> CC : $carpeta con datos
-    CC --> JS : json_encode(['success' => true, 'carpeta' => $carpeta])
-    JS --> V : Agrega tarjeta al folder-grid\ny la marca como seleccionada\n(window._carpetaId = carpeta.id)
-end
-
-alt Médico selecciona carpeta existente
-    MED -> JS : Clic en .folder-card de una carpeta
-    JS -> JS : toggleFolderCard(card)\n→ window._carpetaId = carpeta.id\n→ #carpeta-seleccionada-nombre.textContent = nombre
-    JS --> V : Marca carpeta con clase .selected\nMuestra #carpeta-seleccionada con nombre
-end
-
-== Paso 4: Ejecución del análisis (multipart/form-data) ==
-
-MED -> JS : Clic #analyze-btn
-JS -> JS : updateStepper(2), showSpinner()
-JS -> C : fetch('AnalisisController.php?action=analizar')
-note right of C
-  **Método:** AnalisisController::analizar()
-  Recibe: $_FILES['imagen'], $_POST['dni_paciente']
-  Mueve archivo a /assets/uploads/retinografias/
-end note
-
-C -> C : if (!isset($_FILES['imagen']))\n  || $_FILES['imagen']['error'] !== UPLOAD_ERR_OK\nif (!in_array($ext, ['jpg','jpeg','png']))\nif ($file['size'] > 10 * 1024 * 1024)
-
-C -> C : $uploadDir = __DIR__.'/../assets/uploads/retinografias/'\n$filename = uniqid('retina_') . '.' . $ext\n$destPath = $uploadDir . $filename\nmove_uploaded_file($file['tmp_name'], $destPath)
-
-C -> FLASK : curl_init("http://18.119.14.223:8000/api/analizar")\ncurl_setopt CURLOPT_POST = true\ncurl_setopt CURLOPT_POSTFIELDS =\n  ['file' => new CURLFile($destPath)]\ncurl_setopt CURLOPT_TIMEOUT = 30
-
-alt HTTP 200 — respuesta válida del modelo
-    FLASK --> C : JSON {\n  "resultado_principal": "retinopatia_diabetica",\n  "probabilidad_principal": 55.62,\n  "probabilidades": {\n    "retinopatia_diabetica": 55.62,\n    "normal": 51.55,\n    "glaucoma": 0.26,\n    "catarata": 0.01\n  },\n  "alerta_anomalia": true\n}
-    C --> JS : json_encode(['success' => true,\n  'data' => $resJson,\n  'imagen_path' => $relPath])
-    JS -> JS : updateStepper(3) — activa paso ③\n→ renderResults(data)\n→ result-title: "Retinopatía Diabética"\n→ result-sub: "Alta probabilidad de anomalía"\n→ Barras de probabilidad actualizadas\n→ big-alert-danger visible\n→ #result-col.style.display = 'block'\n→ window._imagenPath = data.imagen_path\n→ window._resultData = data.data
-    JS --> V : Muestra panel de resultados con:\nalerta roja, barras, aviso referencial,\ncampo diagnóstico médico (#diagnostico-input)\ny botón #btn-save-final
-
-else cURL error / timeout
-    FLASK --> C : curl_error() !== '' || !$response
-    C --> JS : json_encode(['success' => false,\n  'error' => 'No se pudo completar el análisis...'])
-    JS --> V : showError("El análisis está tardando más\nde lo esperado. Verifique su\nconexión o intente nuevamente.")
-
-else HTTP 500 desde Flask
-    FLASK --> C : HTTP 500 — respuesta sin resultado_principal
-    C --> JS : json_encode(['success' => false,\n  'error' => 'Respuesta inválida del modelo CNN'])
-    JS --> V : showError("No se pudo completar el análisis.\nPor favor intente nuevamente\no contacte al administrador.")
-end
-
-== Paso 5: Guardar análisis final (POST registrar_final) ==
-
-MED -> JS : Escribe diagnóstico en #diagnostico-input\ny hace clic #btn-save-final
-JS -> C : fetch('AnalisisController.php?action=registrar_final')
-note right of C
-  **Método:** AnalisisController::registrar_final()
-  Recibe: imagen_path, resultado_principal,
-  probabilidades, alerta_anomalia, diagnostico_medico
-end note
-
-C -> C : $id_medico = $_SESSION['user_id']\nVerifica id_carpeta pertenece al médico:\n  CarpetaModel::obtenerPorId($id_carpeta)\n  if ($carpeta['id_medico'] !== $id_medico): $id_carpeta = null
-C -> EA : AnalisisModel::registrarAnalisis([\n  'id_medico', 'id_paciente', 'id_carpeta',\n  'imagen_path', 'resultado_principal',\n  'probabilidad_principal', 'probabilidad_normal',\n  'probabilidad_diabetes', 'probabilidad_glaucoma',\n  'probabilidad_catarata', 'alerta_anomalia',\n  'es_referencial', 'diagnostico_medico'\n])
-EA -> BD : INSERT INTO analisis (\n  id_medico, id_paciente, id_carpeta,\n  imagen_path, resultado_principal,\n  probabilidad_principal, probabilidad_normal,\n  probabilidad_diabetes, probabilidad_glaucoma,\n  probabilidad_catarata, alerta_anomalia,\n  es_referencial, diagnostico_medico,\n  fecha_analisis\n) VALUES (?, ?, ?, ..., NOW())
-BD --> EA : INSERT OK — lastInsertId()
-EA --> C : $idAnalisis (int)
-C --> JS : json_encode(['success' => true, 'id_analisis' => $idAnalisis])
-JS --> V : Oculta #btn-save-final\nMuestra #btn-pdf (display: inline-flex)\nalmacena window._idAnalisis = idAnalisis
-
-== GET AnalisisController.php?action=datos_pdf ==
-
-MED -> JS : Clic #btn-pdf "Descargar reporte PDF"
-JS -> C : fetch(BASE_URL + 'controllers/AnalisisController.php?action=datos_pdf\n  &id_analisis=' + _idAnalisis)
-C -> EA : AnalisisModel::obtenerPorId($id_analisis, $id_medico)
-EA -> BD : SELECT a.*, u.nombre AS nombre_medico,\n  u.cmp AS cmp_medico, u.especialidad AS especialidad_medico,\n  p.dni AS dni_paciente, p.codigo_paciente\nFROM analisis a\nLEFT JOIN usuarios u ON u.id = a.id_medico\nLEFT JOIN pacientes p ON p.id = a.id_paciente\nWHERE a.id = ? AND a.id_medico = ?
-BD --> EA : row completo del análisis
-EA --> C : $analisis[]
-C -> C : $imagePath = __DIR__.'/../'.$analisis['imagen_path']\n$imageB64 = 'data:'.mime_content_type($imagePath)\n  .';base64,'.base64_encode(file_get_contents($imagePath))
-C --> JS : json_encode(['success' => true, 'analisis' => {..., 'imagen_b64' => $imageB64}])
-JS -> JS : generarPDF(analisis):\n  new jsPDF({unit:'mm', format:'a4'})\n  header azul, datos médico y paciente,\n  imagen retinografía incrustada,\n  resultado CNN, barras de probabilidad,\n  diagnóstico médico, pie referencial
-JS --> MED : doc.save('RetinAI_Reporte_' + id + '_' + fecha + '.pdf')\nDescarga automática del PDF en el navegador
-
-@enduml
-
-
-' ============================================================
-' RF-06: Gestionar Historial por Paciente
-' ============================================================
-@startuml RF06_Diseno_GestionarHistorial_v2
-title RF-06: Gestionar Historial por Paciente [Diseño SAD]
-
-skinparam backgroundColor #FFFFFF
-skinparam sequenceArrowThickness 1.5
-skinparam roundcorner 5
-skinparam ParticipantBackgroundColor #FFFFFF
-skinparam ParticipantBorderColor #000000
-skinparam ArrowColor #000000
-skinparam SequenceLifeLineBorderColor #888888
-
-actor "Médico Oftalmólogo" as MED
-
-boundary "views/medico/pacientes.php" as V
-control "controllers/PacienteController.php" as CP
-control "controllers/AnalisisController.php" as CA
-entity "models/PacienteModel.php" as EP
-entity "models/CarpetaModel.php" as ECarp
-database "Railway DB" as BD
-
-== GET views/medico/pacientes.php ==
-
-MED -> V : HTTP GET pacientes.php
-V -> V : session_start(), require_auth()
-note right of V
-  **UI (Inputs y Botones):**
-  - #hist-dni (input de filtro)
-  - .paciente-card (tarjeta por paciente)
-  - .detalle-btn (botón ver historial)
-  - <button onclick="descargarPDF(id)">PDF</button>
-end note
-
-V -> EP : PacienteModel::listarPacientesConAnalisisMedico($user['id'])
-EP -> BD : SELECT p.id, p.dni, p.codigo_paciente,\n  COUNT(DISTINCT c.id) AS total_carpetas,\n  COUNT(a.id) AS total_analisis,\n  SUM(a.alerta_anomalia) AS total_alertas,\n  MAX(a.fecha_analisis) AS ultimo_analisis\nFROM pacientes p\nINNER JOIN analisis a ON a.id_paciente = p.id\n  AND a.id_medico = :id_medico\nLEFT JOIN carpetas c ON c.id_paciente = p.id\n  AND c.id_medico = :id_medico\nGROUP BY p.id\nORDER BY MAX(a.fecha_analisis) DESC
-BD --> EP : $pacientes[] (PDO::FETCH_ASSOC)
-EP --> V : array $pacientes
-
-alt $pacientes vacío
-    V --> MED : HTTP 200 — Renderiza:\n<p class="text-muted">No hay pacientes con análisis registrados.</p>
-else $pacientes con datos
-    V --> MED : HTTP 200 — Renderiza .paciente-card[] con:\n  data-search="dni codigo_paciente"\n  #paciente-header onclick="toggleDetalle(id, this)"\n  .stat-badge: carpetas, análisis, alertas\n  .detalle-btn "Ver detalle ▼"\n  Incluye: <script>const BASE_URL = '...';</script>
-end
-
-== Filtro local por DNI/código ==
-
-MED -> V : Escribe en #hist-dni onkeyup="filterHistory()"
-V -> V : filterHistory():\n  term = hist-dni.value.toLowerCase()\n  .paciente-card[].forEach:\n    if item.dataset.search.includes(term):\n      item.style.display = 'block'\n    else:\n      item.style.display = 'none'
-V --> MED : Muestra solo tarjetas que coinciden\ncon el texto ingresado (filtro client-side)
-
-== Detalle asíncrono del historial (AJAX fetch GET) ==
-
-MED -> V : Clic en .paciente-header → toggleDetalle(id_paciente, this)
-V -> V : wrapper = #detalle-{id}\nif (wrapper.style.display === 'block'):\n  Oculta — return\nwrapper.style.display = 'block'\nbtn.textContent = 'Ocultar ▲'
-
-alt Ya fue cargado (cargados[id] === true)
-    V --> MED : Muestra el HTML ya cargado en memoria\n(no hace nueva petición al servidor)
-else Primera vez que se expande
-    V -> CP : fetch('PacienteController.php?action=detalle_html&id_paciente=X')
-    note right of CP
-      **Método:** PacienteController::detalle_html()
-      Genera y retorna HTML puro (ob_start / ob_get_clean)
-      usando renderAnalisisRow($analisis)
-    end note
-    CP -> EP : PacienteModel::obtenerDetallePaciente($id_paciente, $id_medico)
-    EP -> BD : SELECT c.id, c.nombre,\n  COUNT(a.id) AS total_analisis\nFROM carpetas c\nLEFT JOIN analisis a ON a.id_carpeta = c.id\nWHERE c.id_paciente = ? AND c.id_medico = ?\nGROUP BY c.id ORDER BY c.nombre
-    BD --> EP : $carpetas[]
-
-    EP -> BD : SELECT id, resultado_principal,\n  probabilidad_principal, alerta_anomalia,\n  fecha_analisis\nFROM analisis\nWHERE id_paciente = ? AND id_medico = ?\n  AND id_carpeta IS NULL\nORDER BY fecha_analisis DESC
-    BD --> EP : $sin_carpeta[]
-    EP --> CP : ['carpetas' => $carpetas, 'sin_carpeta' => $sin_carpeta]
-
-    alt Sin carpetas y sin análisis
-        CP --> V : HTML: <p class="text-muted">No hay análisis para este paciente.</p>
-        V --> MED : Muestra mensaje dentro de la sección desplegable
-    else Con carpetas o análisis sin carpeta
-        loop foreach $carpetas as $c
-            CP -> ECarp : CarpetaModel::obtenerAnalisisDeCarpeta($c['id'], $id_medico)
-            ECarp -> BD : SELECT a.id, a.resultado_principal,\n  a.probabilidad_principal,\n  a.alerta_anomalia, a.fecha_analisis\nFROM analisis a\nWHERE a.id_carpeta = ? AND a.id_medico = ?\nORDER BY a.fecha_analisis DESC
-            BD --> ECarp : $analisis_carpeta[]
-            ECarp --> CP : $analisis_carpeta[]
+actor "Usuario\n(SAD / ADM / MED)" as U
+boundary "views/auth/login.php" as VL
+boundary "views/auth/change_password.php" as VC
+control "controllers/AuthController.php" as C
+entity "models/AuthModel.php" as M
+control "session_guard.php +\nsession.service.js" as SG
+database "MySQL / MariaDB\n(usuarios)" as DB
+
+U -> VL : Ingresa email y password
+VL -> C : POST ?action=login {email,password}
+C -> C : trim(email) y valida campos
+alt Campos vacíos
+    C --> VL : 302 + login_error
+    VL --> U : "Por favor ingrese correo y contraseña"
+else Campos completos
+    C -> M : getUserByEmail($email)
+    M -> DB : SELECT * FROM usuarios\nWHERE correo=:correo AND activo=1
+    DB --> M : $user / false
+    M --> C : $user / false
+    C -> C : password_verify($password,$user['password'])
+    alt Usuario inexistente, inactivo o clave incorrecta
+        C --> VL : 302 + error genérico
+        VL --> U : "Credenciales incorrectas"
+    else Credenciales válidas
+        C -> C : $_SESSION {user_id,rol_codigo,nombre,correo,\nestablecimiento_id,es_password_temporal,last_activity}
+        C -> M : updateLastAccess($user['id'])
+        M -> DB : UPDATE usuarios SET ultimo_acceso=NOW() WHERE id=:id
+        alt es_password_temporal == true
+            C --> VC : 302 change_password.php
+            VC --> U : Solicita nueva_password y confirma_password
+            U -> VC : Envía nueva contraseña
+            VC -> C : POST ?action=change_password\n{nueva_password,confirma_password}
+            C -> C : Valida longitud >=6 y coincidencia
+            alt Contraseña inválida
+                C --> VC : 302 + cp_error
+            else Contraseña válida
+                C -> M : updatePassword(user_id,password_hash(...))
+                M -> DB : UPDATE usuarios SET password=:password,\nes_password_temporal=0 WHERE id=:id
+                C -> C : $_SESSION['es_password_temporal']=false
+                C --> U : 302 panel según rol
+            end
+        else Contraseña permanente
+            C --> U : 302 SAD→superadmin/index.php\nADM→admin/index.php\nMED→medico/index.php
         end
-
-        CP --> V : ob_get_clean() — HTML renderizado con PHP:\n  <div class="paciente-detalle-container">\n    <input "Buscar carpeta..." onkeyup="filterFolders(this)">\n    foreach $carpetas:\n      <div class="carpeta-box">\n        📂 nombre + badge análisis\n        onclick="toggleAnalisis('folder-{id}')"\n        <div id="folder-{id}" style="display:none">\n          foreach $analisisCarpeta:\n            renderAnalisisRow($a)\n        </div>\n      </div>\n    if $sin_carpeta:\n      <div class="carpeta-box">\n        📁 "Análisis sin carpeta"\n        <div id="folder-none">\n          foreach $sin_carpeta: renderAnalisisRow($a)\n        </div>\n      </div>\n  </div>
-        V -> V : wrapper.innerHTML = html\ncargados[id_paciente] = true
-        V --> MED : Muestra la vista de historial con carpetas\ny sección "Análisis sin carpeta" si aplica
-
-    alt Error al cargar (fetch lanza excepción)
-        V -> V : catch(e): wrapper.innerHTML =\n  '<p class="text-danger">Error al cargar el detalle.</p>'
-        V --> MED : Muestra error dentro de la sección desplegable
-    end
+        U -> SG : Actividad en vista protegida
+        SG -> SG : require_auth() / resetTimer()\nSESSION_TIMEOUT=300 s
+        alt Inactividad > 5 minutos
+            SG -> SG : session_unset(),session_destroy()\ny limpia storage RetinAI
+            SG --> VL : 302 login.php?expired=1
+            VL --> U : Informa sesión expirada
+        end
     end
 end
+@enduml
 
-== Expandir carpeta (JavaScript cliente) ==
+' ============================================================
+' RF-03: Gestionar médicos
+' ============================================================
+@startuml RF03_GestionarMedicos
+title RF-03: Gestionar médicos [Diseño SAD]
+skinparam backgroundColor #FFFFFF
+skinparam sequenceArrowThickness 1.5
+skinparam roundcorner 5
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ParticipantBorderColor #000000
+skinparam ArrowColor #000000
+skinparam SequenceLifeLineBorderColor #888888
 
-MED -> V : Clic en .carpeta-header onclick="toggleAnalisis('folder-{id}')"
-V -> V : toggleAnalisis(folderId):\n  div = document.getElementById(folderId)\n  div.style.display =\n    (div.style.display === 'none') ? 'block' : 'none'
-V --> MED : Expande o colapsa la lista de análisis de la carpeta.\nCada análisis muestra mediante renderAnalisisRow():\n  - Punto de color (rojo=alerta, verde=normal)\n  - resultado_principal · probabilidad_principal%\n  - fecha_analisis (d M Y H:i)\n  - Badge "Alerta" o "Normal"\n  - <button onclick="descargarPDF(id)">PDF</button>
+actor "Administrador" as ADM
+boundary "views/admin/doctor.php" as V
+control "controllers/DoctorController.php" as C
+control "PasswordHelper.php +\nMailService.php" as S
+entity "models/DoctorModel.php" as M
+database "MySQL / MariaDB\n(usuarios, establecimientos)" as DB
 
-== Descarga de PDF desde el historial ==
+ADM -> V : GET doctor.php
+V -> C : datosListado(idAdministrador,idEstablecimiento)
+C -> M : getDoctorsByEstablishments($ids)
+M -> DB : SELECT médicos MED autorizados\nLEFT JOIN establecimientos
+DB --> M : rows[] {id,nombre,correo,cmp,especialidad,\nultimo_acceso,es_password_temporal,activo,est_nombre}
+M --> C : $activos[]
+C --> V : {mis_establecimientos,activos,cnt_pendientes,\ncnt_activos,tiene_multi,est_nombre}
+V --> ADM : Tabla de médicos activos e inactivos
+alt Editar médico
+    ADM -> V : {edit_id,nombre,correo,cmp,especialidad}
+    V -> C : POST ?action=edit
+    C -> C : require_role('ADM') y valida campos/email
+    C -> M : existsByEmail($correo,$id)\nexistsByCMP($cmp,$id)
+    M -> DB : SELECT duplicados excluyendo id
+    DB --> M : bool
+    alt Datos inválidos o duplicados
+        C --> V : JSON {success:false,message}
+    else Datos válidos
+        C -> M : updateDoctor($id,$est_id,{nombre,email,cmp,especialidad})
+        M -> DB : UPDATE usuarios SET nombre=?,correo=?,cmp=?,especialidad=?\nWHERE id=? AND establecimiento_id IN (?) AND rol_codigo='MED'
+        DB --> M : bool
+        C --> V : JSON {success:true}
+        V --> ADM : Recarga tabla
+    end
+else Restablecer contraseña
+    ADM -> V : Confirma {reset_id}
+    V -> C : POST ?action=reset
+    C -> M : findById($id,$est_id)
+    M -> DB : SELECT médico autorizado
+    DB --> M : $doctor / false
+    alt Médico encontrado
+        C -> S : PasswordHelper::generateTemp(12)
+        S --> C : $tempPass
+        C -> M : resetPassword($id,$est_id,password_hash($tempPass))
+        M -> DB : UPDATE usuarios SET password=?,es_password_temporal=1
+        C -> S : MailService::sendResetPassword(correo,nombre,tempPass)
+        S --> C : bool $mailSent
+        C --> V : JSON {success:true,correo_enviado\n[,contrasena_temporal,message]}
+        V --> ADM : Confirma envío o muestra clave manual
+    else Médico no encontrado
+        C --> V : JSON {success:false,message}
+    end
+else Desactivar o reactivar
+    ADM -> V : POST {target_id}
+    V -> C : ?action=deactivate / ?action=activate
+    C -> M : setActive(target_id,est_ids,false/true)
+    M -> DB : UPDATE usuarios SET activo=?\nWHERE id=? AND establecimiento_id IN (...) AND rol_codigo='MED'
+    C --> V : 302 doctor.php + flash_success
+    V --> ADM : Actualiza acceso sin eliminar historial
+end
+@enduml
 
-MED -> V : Clic en <button onclick="descargarPDF(id_analisis)">PDF</button>
-V -> CA : fetch('AnalisisController.php?action=datos_pdf&id_analisis=X')
-note right of CA
-  **Método:** AnalisisController::datosPdf()
-  Codifica la imagen a Base64
+' ============================================================
+' RF-04: Gestionar establecimientos
+' ============================================================
+@startuml RF04_GestionarEstablecimientos
+title RF-04: Gestionar establecimientos y responsables [Diseño SAD]
+skinparam backgroundColor #FFFFFF
+skinparam sequenceArrowThickness 1.5
+skinparam roundcorner 5
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ParticipantBorderColor #000000
+skinparam ArrowColor #000000
+skinparam SequenceLifeLineBorderColor #888888
+
+actor "Super Administrador" as SAD
+boundary "SolicitudesRegistro.php +\nDetalleRegistroEstablecimiento.php" as VS
+boundary "detalles_establecimientos.php" as VE
+control "SolicitudController.php\n::handleAprobar()" as CS
+control "EstablecimientoController.php\n::updateEstablecimiento()" as CE
+entity "models/EstablecimientoModel.php" as M
+control "services/MailService.php" as MAIL
+database "MySQL / MariaDB\n(solicitudes_establecimiento,\nestablecimientos, usuarios)" as DB
+
+== Aprobar solicitud y asignar responsable ==
+SAD -> VS : Revisa expediente y selecciona "Aprobar"
+VS -> CS : POST {action:'aprobar',id}
+CS -> CS : require_role('SAD')
+CS -> DB : SELECT * FROM solicitudes_establecimiento\nWHERE id=? AND estado='pendiente'
+DB --> CS : $sol / false
+alt Solicitud inexistente o procesada
+    CS --> VS : 302 + solicitud_msg
+else Solicitud pendiente
+    CS -> DB : SELECT id FROM usuarios WHERE correo=?\nAND rol_codigo='ADM'
+    DB --> CS : id ADM / false
+    alt Administrador existente
+        CS -> DB : INSERT establecimientos (...,id_usuario=$usuario_existente_id)
+        DB --> CS : $establecimiento_id
+    else Administrador nuevo
+        CS -> CS : tempPass=bin2hex(random_bytes(4))\nhash=password_hash(tempPass)
+        CS -> DB : INSERT usuarios (rol_codigo='ADM',\nestablecimiento_id=NULL,nombre,correo,password,\nes_password_temporal=1,activo=1)
+        DB --> CS : $nuevo_usuario_id
+        CS -> DB : INSERT establecimientos (...,id_usuario=$nuevo_usuario_id)
+        DB --> CS : $establecimiento_id
+        CS -> DB : UPDATE usuarios SET establecimiento_id=? WHERE id=?
+    end
+    CS -> DB : UPDATE solicitudes_establecimiento SET estado='aprobado' WHERE id=?
+    CS -> MAIL : sendSolicitudAprobada(correo,nombreCompleto,nombreCentro)
+    opt Administrador nuevo
+        CS -> MAIL : sendTempPassword(correo,nombreCompleto,tempPass)
+    end
+    MAIL --> CS : bool
+    CS --> VS : 302 + solicitud_msg
+    VS --> SAD : Centro registrado y responsable vinculado
+end
+
+== Editar establecimiento ==
+SAD -> VE : {id_establecimiento,nombre,direccion,tipo,ruc,latitud,longitud}
+VE -> CE : POST ?action=update
+CE -> CE : require_role('SAD')\nValida nombre y coordenadas
+alt Datos inválidos
+    CE --> VE : 302 + est_error
+else Datos válidos
+    CE -> M : update(id,nombre,direccion,tipo,ruc,latitud,longitud,true)
+    M -> DB : UPDATE establecimientos SET nombre=?,direccion=?,tipo=?,\nruc=?,latitud=?,longitud=? WHERE id=?
+    DB --> M : bool
+    CE -> M : getAdminByEstablecimiento($id)
+    M -> DB : SELECT responsable por id_usuario\n[fallback: usuarios ADM por establecimiento_id]
+    DB --> M : $admins[]
+    loop Cada responsable
+        CE -> MAIL : sendEstablecimientoActualizado(correo,nombre,nombreCentro)
+        MAIL --> CE : bool
+    end
+    CE --> VE : 302 + est_success / est_error
+    VE --> SAD : Presenta datos actualizados
+end
+@enduml
+
+' ============================================================
+' RF-05: Analizar retinografía
+' ============================================================
+@startuml RF05_AnalizarRetinografia
+title RF-05: Analizar retinografía con CNN v2 [Diseño SAD]
+skinparam backgroundColor #FFFFFF
+skinparam sequenceArrowThickness 1.5
+skinparam roundcorner 5
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ParticipantBorderColor #000000
+skinparam ArrowColor #000000
+skinparam SequenceLifeLineBorderColor #888888
+
+actor "Médico oftalmólogo" as MED
+boundary "nuevoanalisis.php +\nmedico_analisis.js" as V
+control "AnalisisController.php\n::analizar()" as C
+entity "PacienteModel.php +\nCarpetaModel.php" as PM
+entity "models/AnalisisModel.php" as AM
+control "FastAPI CNN v2 (EC2)\nPOST /api/analizar" as API
+database "MySQL / MariaDB\n(pacientes, carpetas_paciente,\nanalisis_retinales)" as DB
+
+note over MED,V
+  La interfaz exige RF-10 aprobado. /api/analizar vuelve a validar
+  contenido y calidad antes de ejecutar la clasificación clínica.
 end note
-CA -> CA : Valida sesión y obtiene $id_analisis
-CA -> BD : SELECT a.*, u.nombre AS nombre_medico,\n  u.cmp AS cmp_medico,\n  u.especialidad AS especialidad_medico,\n  p.dni AS dni_paciente,\n  p.codigo_paciente\nFROM analisis a\nLEFT JOIN usuarios u ON u.id = a.id_medico\nLEFT JOIN pacientes p ON p.id = a.id_paciente\nWHERE a.id = ? AND a.id_medico = ?
-BD --> CA : row (PDO::FETCH_ASSOC)
-CA -> CA : $imagePath = __DIR__.'/../'.$analisis['imagen_path']\nif (file_exists($imagePath)):\n  $mime = mime_content_type($imagePath)\n  $imageB64 = 'data:'.$mime.';base64,'\n    .base64_encode(file_get_contents($imagePath))
+MED -> V : Pulsa "Analizar imagen con CNN"
+V -> C : POST ?action=analizar multipart/form-data\n{imagen,dni_paciente,ojo,fecha_captura,id_carpeta?}
+C -> C : Valida POST, sesión MED, JPG/PNG <=10 MB,\nservicio remoto, DNI y ojo
+alt Solicitud inválida
+    C --> V : HTTP 4xx JSON {success:false,error[,expired|ai_disabled]}
+    V --> MED : Muestra error sin resultado clínico
+else Solicitud válida
+    C -> PM : PacienteModel::buscarPorDNI($dniPaciente)
+    PM -> DB : SELECT * FROM pacientes WHERE dni=:dni LIMIT 1
+    DB --> PM : $paciente / false
+    alt Paciente nuevo
+        C -> PM : registrarPaciente($dniPaciente)
+        PM -> DB : INSERT pacientes (dni,codigo_paciente)
+        DB --> PM : id_paciente
+        C -> PM : buscarPorDNI($dniPaciente)
+        PM --> C : $paciente
+    else Paciente existente
+        PM --> C : $paciente
+    end
+    opt id_carpeta informado
+        C -> PM : CarpetaModel::obtenerPorId($idCarpeta)
+        PM -> DB : SELECT * FROM carpetas_paciente WHERE id=:id
+        DB --> PM : $carpeta / false
+        C -> C : Verifica id_medico e id_paciente
+    end
+    C -> C : Guarda assets/uploads/retinografias/{random}.ext\ncalcula hash SHA-256
+    C -> API : HTTPS POST /api/analizar\nfile + X-API-Key, timeout=30 s, CA verificada
+    API -> API : recibir_imagen()\nejecutar_validacion()\nmodelos retinografia + calidad
+    alt No retinal o no evaluable
+        API --> C : {modelo_version,uso_academico,advertencia_modelo,\nvalidacion,tiempo_analisis}\nsin resultado ni probabilidades clínicas
+    else Imagen evaluable
+        API -> API : modelo clínico de 4 clases\n[+ especialista glaucoma opcional]
+        API --> C : {modelo_version,uso_academico,advertencia_modelo,\nvalidacion:{es_retinografia,probabilidad_retinografia,\nes_evaluable,probabilidad_calidad,motivo_rechazo},\nresultado_principal,probabilidad_principal,\nprobabilidades:{normal,diabetes,glaucoma,catarata},\nhallazgos,alerta_anomalia,es_referencial,\numbral_clinico,tiempo_analisis}
+    end
+    C -> C : normalizarSalidaModelo($salidaModelo)\nValida contrato y rangos 0..100
+    C -> AM : registrarAnalisis({id_medico,id_paciente,id_carpeta,ojo,\nfecha_captura,version_modelo,validación,imagen_path,hash_imagen,\nresultado,probabilidades,alerta,es_referencial,tiempo,\nsalida_original_json})
+    AM -> DB : INSERT analisis_retinales (...)
+    DB --> AM : lastInsertId()
+    AM --> C : $idAnalisis
+    C --> V : JSON {success:true,data:$salidaModelo+id_analisis,imagen_path}
+    alt Resultado clínico disponible
+        V --> MED : Categoría, cuatro probabilidades, versión,\ntiempo, imagen y advertencia referencial
+        V -> V : Continúa RF-09 y RF-13
+    else Rechazada en revalidación
+        V --> MED : Motivo; oculta probabilidades, valoración e informe
+    end
+end
+@enduml
 
-alt Análisis no encontrado o no pertenece al médico
-    CA --> V : json_encode(['success' => false, 'error' => 'Análisis no encontrado'])
-    V -> V : showToast('Error', 'danger')
-    V --> MED : Toast de error visible 3 segundos
-else Análisis encontrado
-    CA --> V : json_encode(['success' => true, 'analisis' => {\n  id, nombre_medico, cmp_medico, especialidad_medico,\n  fecha_analisis, resultado_principal,\n  probabilidad_principal, probabilidad_normal,\n  probabilidad_diabetes, probabilidad_glaucoma,\n  probabilidad_catarata, alerta_anomalia,\n  diagnostico_medico, codigo_paciente,\n  dni_paciente, imagen_b64\n}])
-    V -> V : generarPDF(json.analisis):\n  new jsPDF({unit:'mm',format:'a4',orientation:'portrait'})\n  Header azul 30px: "RetinAI" + subtítulo\n  Bloque datos médico (nombre, CMP, especialidad)\n  Bloque fecha + código paciente + DNI\n  addImage(imagen_b64, 'JPEG', 14, y, 60, 55)\n  Badge resultado + barra de confianza\n  Barras de probabilidad x4 categorías\n  Bloque diagnóstico médico (si existe)\n  Disclaimer referencial en amarillo\n  Footer azul: "RetinAI" + fecha generación
-    V -> V : doc.save('RetinAI_Reporte_' + id + '_' + fechaFile + '.pdf')
-    V --> MED : Descarga automática del PDF en el navegador
-    V -> V : showToast('PDF descargado', 'success')
+' ============================================================
+' RF-06: Consultar historial
+' ============================================================
+@startuml RF06_ConsultarHistorial
+title RF-06: Consultar historial del paciente [Diseño SAD]
+skinparam backgroundColor #FFFFFF
+skinparam sequenceArrowThickness 1.5
+skinparam roundcorner 5
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ParticipantBorderColor #000000
+skinparam ArrowColor #000000
+skinparam SequenceLifeLineBorderColor #888888
+
+actor "Médico oftalmólogo" as MED
+boundary "views/medico/pacientes.php" as V
+control "controllers/PacienteController.php" as C
+entity "PacienteModel.php +\nCarpetaModel.php" as M
+database "MySQL / MariaDB\n(pacientes, carpetas_paciente, analisis_retinales,\ninformes_clinicos, sincronizaciones_informes)" as DB
+
+MED -> V : GET pacientes.php
+V -> C : pacientesConAnalisis(idMedico)
+C -> M : listarPacientesConAnalisisMedico($idMedico)
+M -> DB : SELECT pacientes del médico + COUNT análisis/carpetas,\nSUM alertas, MAX fecha GROUP BY paciente
+DB --> M : $pacientes[] por último análisis
+M --> C : $pacientes[]
+C --> V : Datos del listado
+V --> MED : Tarjetas {DNI,codigo_paciente,total_analisis,\ntotal_carpetas,total_alertas,ultimo_analisis}
+MED -> V : Expande id_paciente
+V -> C : GET ?action=detalle_html&id_paciente=$idPaciente
+C -> C : Valida sesión MED e id_paciente
+C -> M : PacienteModel::obtenerDetallePaciente(idPaciente,idMedico)
+M -> DB : SELECT carpetas + COUNT análisis\nSELECT análisis sin carpeta + estados
+DB --> M : {carpetas[],sin_carpeta[]}
+M --> C : $detalle
+loop Cada carpeta
+    C -> M : CarpetaModel::obtenerAnalisisDeCarpeta(idCarpeta,idMedico)
+    M -> DB : SELECT análisis + ojo + versión_modelo +\nestado_informe + estado_sincronizacion\nORDER BY fecha_analisis DESC
+    DB --> M : $analisisCarpeta[]
+    M --> C : $analisisCarpeta[]
+end
+alt Sin controles
+    C --> V : HTML "No hay análisis para este paciente"
+else Con controles
+    C --> V : HTML {fecha,ojo,resultado,probabilidad,versión,alerta,\nestado informe,estado sincronización}
+    V --> MED : Historial cronológico con Retomar / PDF
+end
+@enduml
+
+' ============================================================
+' RF-07: Recuperar código
+' ============================================================
+@startuml RF07_RecuperarCodigoHistorial
+title RF-07: Recuperar código de historial por DNI [Diseño SAD]
+skinparam backgroundColor #FFFFFF
+skinparam sequenceArrowThickness 1.5
+skinparam roundcorner 5
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ParticipantBorderColor #000000
+skinparam ArrowColor #000000
+skinparam SequenceLifeLineBorderColor #888888
+
+actor "Médico oftalmólogo" as MED
+boundary "views/medico/pacientes.php" as V
+control "PacienteController.php\n::recuperar_codigo_historial()" as C
+entity "PacienteModel.php\n::recuperarCodigoHistorialPorDNI()" as M
+database "MySQL / MariaDB\n(pacientes, analisis_retinales)" as DB
+
+MED -> V : Ingresa DNI y pulsa "Recuperar código"
+V -> C : POST ?action=recuperar_codigo {dni}
+C -> C : Valida POST, sesión MED y DNI de 8 dígitos
+alt Método, sesión o DNI inválido
+    C --> V : JSON {success:false,error[,expired:true]}
+    V --> MED : Muestra error / redirige al login
+else Solicitud válida
+    C -> M : recuperarCodigoHistorialPorDNI($dni,$idMedico)
+    M -> DB : SELECT DISTINCT p.id,p.dni,p.codigo_paciente\nFROM pacientes p JOIN analisis_retinales a\nON a.id_paciente=p.id\nWHERE p.dni=:dni AND a.id_medico=:id_medico LIMIT 1
+    DB --> M : $paciente / false
+    M --> C : $paciente / false
+    alt No existe en el historial autorizado
+        C --> V : JSON {success:false,error:'No se encontró...'}
+        V --> MED : Informa ausencia
+    else Paciente encontrado
+        C --> V : JSON {success:true,paciente:{id,dni,codigo_paciente},\nmessage:'El código ... es: '+codigo_paciente}
+        V --> MED : Presenta código PAC-xxxxx
+    end
+end
+@enduml
+
+' ============================================================
+' RF-08: Solicitar registro
+' ============================================================
+@startuml RF08_SolicitarRegistroEstablecimiento
+title RF-08: Solicitar registro de establecimiento [Diseño SAD]
+skinparam backgroundColor #FFFFFF
+skinparam sequenceArrowThickness 1.5
+skinparam roundcorner 5
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ParticipantBorderColor #000000
+skinparam ArrowColor #000000
+skinparam SequenceLifeLineBorderColor #888888
+
+actor "Titular del centro" as TIT
+boundary "solicitud_registro.php +\nsolicitud_registro.js" as V
+control "SolicitudController.php\n::handleSendCode() / handleSolicitar()" as C
+control "MailService.php\n::sendVerificationCode()" as MAIL
+database "MySQL / MariaDB\n(solicitudes_establecimiento, establecimientos)" as DB
+
+== Verificación de correo ==
+TIT -> V : Ingresa correo y solicita código
+V -> C : POST ?action=send_code {correo,nombres}
+C -> C : Valida email; genera código de 6 dígitos\nSession {verification_code,email,time}
+C -> MAIL : sendVerificationCode(correo,nombres,codigo)
+MAIL --> C : bool
+alt Enviado
+    C --> V : JSON {success:true}
+    V --> TIT : Solicita código recibido
+else Fallo SMTP
+    C --> V : JSON {success:false,message:ultimoError()}
 end
 
+== Envío de solicitud pública ==
+TIT -> V : Envía {nombre_centro,direccion,latitud,longitud,tipo,ruc,\ndni_titular,nombres_titular,apellidos_titular,telefono,\ncorreo_contacto,codigo_verificacion,evidencias Base64}
+V -> C : POST {action:'solicitar',...campos}
+C -> C : Valida obligatorios; OTP/email/vigencia <=600 s;\ntipo; RUC 11; DNI 8; coordenadas;\nevidencias JPG/PNG/PDF <=200 KB y MIME real
+alt Datos u OTP inválidos
+    C --> V : 302 + solicitud_error
+    V --> TIT : Informa condición
+else Datos válidos
+    C -> DB : SELECT duplicados en establecimientos y solicitudes\npor RUC pendiente/aprobado
+    DB --> C : conteos
+    alt RUC duplicado
+        C --> V : 302 + solicitud_error
+    else RUC disponible
+        C -> DB : INSERT solicitudes_establecimiento\n(...,estado='pendiente',fecha_solicitud=NOW())
+        DB --> C : execute OK
+        C -> C : unset verification_code/email/time
+        C --> V : 302 + solicitud_success
+        V --> TIT : Confirma envío para revisión
+    end
+end
+@enduml
+
+' ============================================================
+' RF-09: Generar, editar y aprobar informe
+' ============================================================
+@startuml RF09_GenerarAprobarInformeClinico
+title RF-09: Generar, editar y aprobar informe clínico [Diseño SAD]
+skinparam backgroundColor #FFFFFF
+skinparam sequenceArrowThickness 1.5
+skinparam roundcorner 5
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ParticipantBorderColor #000000
+skinparam ArrowColor #000000
+skinparam SequenceLifeLineBorderColor #888888
+
+actor "Médico oftalmólogo" as MED
+boundary "nuevoanalisis.php +\nmedico_analisis.js" as V
+control "controllers/AnalisisController.php" as C
+entity "AnalisisModel.php +\nInformeClinicoModel.php" as M
+control "ServicioBorradorClinicoLocal.php +\nServicioBorradorClinicoOpenAI.php" as BOR
+control "services/ServicioPdfClinico.php" as PDF
+database "MySQL / MariaDB\n(analisis_retinales, informes_clinicos)" as DB
+
+V -> C : POST ?action=generar_borrador {id_analisis}
+C -> C : validarSolicitudMedicaPost()
+C -> M : AnalisisModel::obtenerPorId(idAnalisis,idMedico)
+M -> DB : SELECT análisis propio + relaciones clínicas
+DB --> M : $analisis / false
+M --> C : $analisis
+C -> C : analisisAptoParaInforme($analisis)
+alt Análisis inexistente, ajeno o no evaluable
+    C --> V : HTTP 422 {success:false,error}
+else Análisis apto
+    C -> M : InformeClinicoModel::obtenerPorAnalisis(idAnalisis,idMedico)
+    M -> DB : SELECT informe unido al análisis propio
+    DB --> M : $informe / null
+    alt Informe existente
+        M --> C : $informeExistente
+        C --> V : {success:true,informe:$informeExistente}
+        V --> MED : Recupera texto sin sobrescribirlo
+    else No existe borrador
+        C -> M : obtenerControlesPrevios(idAnalisis,idMedico,5)
+        M -> DB : SELECT controles del mismo paciente, carpeta y ojo
+        DB --> M : $controles[]
+        C -> BOR : Local::generar($analisis,$controles)
+        BOR --> C : texto verificable local
+        opt REPORT_AI_ENABLED y OPENAI_API_KEY
+            C -> BOR : OpenAI::generar($analisis,$controles)
+            BOR -> BOR : POST /v1/responses\nhechos sin identificadores + JSON schema {narrativa}
+            alt Respuesta válida sin cifras
+                BOR --> C : hechos locales + narrativa sugerida
+            else Falla o texto inválido
+                BOR --> C : excepción
+                C -> C : Conserva respaldo local + advertencia
+            end
+        end
+        C -> M : guardarBorrador(idAnalisis,idMedico,texto,texto)
+        M -> DB : INSERT informes_clinicos (...,estado='borrador')\nON DUPLICATE KEY UPDATE si sigue borrador
+        DB --> M : id_informe
+        C --> V : {success:true,informe,advertencia_borrador}
+        V --> MED : Presenta texto editable
+    end
+end
+alt Guardar edición
+    MED -> V : "Guardar borrador"
+    V -> C : POST ?action=guardar_borrador\n{id_analisis,texto_informe}
+    C -> C : Valida 1..12000 caracteres
+    C -> M : actualizarTextoBorrador(idAnalisis,idMedico,texto)
+    M -> DB : UPDATE informes_clinicos JOIN analisis_retinales\nSET texto_editado=? WHERE propio y estado='borrador'
+    DB --> M : bool
+    C --> V : {success:true} / error 404-422
+else Aprobar y generar PDF
+    MED -> V : "Aprobar y generar PDF"
+    V -> C : POST ?action=aprobar_informe\n{id_analisis,texto_informe}
+    C -> C : Valida texto y análisis apto
+    C -> M : obtenerPorAnalisis(idAnalisis,idMedico)
+    M --> C : borrador estado='borrador'
+    C -> PDF : generar($analisis,$vistaPreviaInforme)
+    PDF -> PDF : Dompdf A4 portrait
+    PDF --> C : $contenidoPdf
+    C -> M : aprobar(idAnalisis,idMedico,texto,fechaAprobacion)
+    M -> DB : UPDATE informes_clinicos SET texto_editado=?,estado='aprobado',\nid_aprobador=?,fecha_aprobacion=?
+    DB --> M : $informe aprobado
+    C -> C : Continúa RF-12
+    C --> V : {success:true,id_informe,estado_sincronizacion}
+    V --> MED : Bloquea edición y habilita descarga
+end
+@enduml
+
+' ============================================================
+' RF-10: Validar contenido y calidad
+' ============================================================
+@startuml RF10_ValidarImagenRetinal
+title RF-10: Validar contenido retinal y calidad con CNN v2 [Diseño SAD]
+skinparam backgroundColor #FFFFFF
+skinparam sequenceArrowThickness 1.5
+skinparam roundcorner 5
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ParticipantBorderColor #000000
+skinparam ArrowColor #000000
+skinparam SequenceLifeLineBorderColor #888888
+
+actor "Médico oftalmólogo" as MED
+boundary "nuevoanalisis.php +\nmedico_analisis.js" as V
+control "AnalisisController.php\n::validarImagen()" as C
+control "FastAPI CNN v2 (EC2)\nPOST /api/validar" as API
+entity "TFLite retinografia" as MR
+entity "TFLite calidad" as MQ
+
+MED -> V : Selecciona JPG/PNG, confirma paciente y ojo\ny pulsa "Validar contenido y calidad"
+V -> V : Valida selección local\nFormData {imagen}
+V -> C : POST ?action=validar_imagen multipart/form-data
+C -> C : Valida POST, sesión MED, contrato='v2', servicio,\nformato JPG/PNG y tamaño <=10 MB
+alt Validación local falla
+    C --> V : HTTP 4xx/5xx {success:false,error[,expired|ai_disabled]}
+    V --> MED : "No completado"; análisis deshabilitado
+else Archivo admitido
+    C -> API : HTTPS POST /api/validar\nfile + X-API-Key, timeout=30 s, CA verificada
+    API -> API : recibir_imagen(file,x_api_key)\nValida clave, MIME, tamaño y decodificación
+    API -> MR : predecir(imagen)
+    MR --> API : p_retina [0..1]
+    API -> API : es_imagen_no_retinal_evidente()\nes_retina=filtro visual y umbral
+    alt es_retina == true
+        API -> MQ : predecir(imagen)
+        MQ --> API : p_calidad [0..1]
+        API -> API : es_evaluable=p_calidad>=umbral
+    else No retinal
+        API -> API : p_calidad=0; es_evaluable=false
+    end
+    API --> C : {modelo_version,uso_academico,advertencia_modelo,\nvalidacion:{es_retinografia,probabilidad_retinografia,\nes_evaluable,probabilidad_calidad,motivo_rechazo},\ntiempo_analisis}
+    C -> C : normalizarValidacionModelo($salida)\nExige estados coherentes, motivo si rechaza\ny probabilidades 0..100
+    alt Contrato incompleto o incoherente
+        C --> V : HTTP 422 {success:false,error}
+        V --> MED : No habilita análisis
+    else Contrato válido
+        C --> V : {success:true,data:{modelo_version,uso_academico,\nadvertencia_modelo,validacion,tiempo_analisis}}
+        alt es_retinografia && es_evaluable
+            V -> V : imagenValidada=true
+            V --> MED : Aprobada; habilita ?action=analizar
+        else Imagen rechazada
+            V -> V : imagenValidada=false
+            V --> MED : Muestra motivo_rechazo y solicita otra imagen
+        end
+    end
+end
+@enduml
+
+' ============================================================
+' RF-11: Comparar controles
+' ============================================================
+@startuml RF11_CompararControles
+title RF-11: Comparar controles del mismo paciente y ojo [Diseño SAD]
+skinparam backgroundColor #FFFFFF
+skinparam sequenceArrowThickness 1.5
+skinparam roundcorner 5
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ParticipantBorderColor #000000
+skinparam ArrowColor #000000
+skinparam SequenceLifeLineBorderColor #888888
+
+actor "Médico oftalmólogo" as MED
+boundary "views/medico/pacientes.php" as V
+control "AnalisisController.php\n::comparar()" as C
+entity "AnalisisModel.php\n::compararControles()" as M
+database "MySQL / MariaDB\n(analisis_retinales)" as DB
+
+MED -> V : Marca dos controles y pulsa "Comparar controles"
+V -> V : Exige 2 selecciones\nComprueba data-paciente / data-ojo
+alt Selección local inválida
+    V --> MED : Solicita dos controles del mismo paciente y ojo
+else Selección local válida
+    V -> C : GET ?action=comparar&id_primero=A&id_segundo=B
+    C -> C : sesionMedicaValida()
+    alt Sesión inválida
+        C --> V : HTTP 401 {success:false,error,expired:true}
+    else Sesión MED válida
+        C -> M : compararControles(A,B,idMedico)
+        M -> DB : SELECT id,id_paciente,id_carpeta,ojo,fechas,\nversion_modelo,resultado,probabilidades,imagen_path\nWHERE id_medico=? AND id IN(A,B) y evaluables
+        DB --> M : $controles[]
+        M -> M : Exige 2 filas, mismo paciente, ojo\ny misma carpeta (incluye ambos NULL)
+        alt No comparables o no autorizados
+            M --> C : null
+            C --> V : HTTP 422 {success:false,error}
+            V --> MED : Informa misma paciente/carpeta/ojo
+        else Comparables
+            M --> C : {controles:[c1,c2],versiones_diferentes:bool}
+            C --> V : {success:true,controles,versiones_diferentes}
+            V --> MED : Modal con fechas, imágenes, resultados,\nprobabilidades y versiones
+            opt versiones_diferentes == true
+                V --> MED : Advierte que probabilidades no son equivalentes
+            end
+        end
+    end
+end
+@enduml
+
+' ============================================================
+' RF-12: Conservar y sincronizar informe
+' ============================================================
+@startuml RF12_SincronizarInformeAprobado
+title RF-12: Conservar y sincronizar informe aprobado [Diseño SAD]
+skinparam backgroundColor #FFFFFF
+skinparam sequenceArrowThickness 1.5
+skinparam roundcorner 5
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ParticipantBorderColor #000000
+skinparam ArrowColor #000000
+skinparam SequenceLifeLineBorderColor #888888
+
+actor "Médico / Administrador" as U
+control "AnalisisController::aprobarInforme() /\nIntegracionController::reintentar()" as C
+control "ServicioAlmacenamientoInforme.php" as S
+control "ServicioAlmacenamientoInstitucionalLocal.php /\nServicioOAuthDocumental.php" as ALM
+entity "InformeClinicoModel.php +\nIntegracionModel.php" as M
+database "MySQL / MariaDB\n(informes_clinicos, configuraciones_almacenamiento,\nsincronizaciones_informes)" as DB
+collections "almacenamiento/informes /\nGoogle Drive / OneDrive" as DEST
+
+== Conservación iniciada por RF-09 ==
+C -> S : guardar(idEstablecimiento,idInforme,codigoPaciente,\ncontenidoPdf,{medico,carpeta,ojo})
+S -> M : crearSincronizacionLocal(idInforme,idEstablecimiento)
+M -> DB : INSERT sincronizaciones_informes\n(proveedor='local',clave_idempotencia,estado='pendiente')
+DB --> M : id_sincronizacion_local
+M --> S : sincronizacionLocal
+S -> ALM : Local::guardar(codigoPaciente,idInforme,contenidoPdf,rutaDocumental)
+ALM -> DEST : file_put_contents(.../Medicos/medico/carpeta/ojo/\ninforme_codigo_id.pdf,LOCK_EX)
+DEST --> ALM : rutaLocal / error
+alt Falla copia local
+    ALM --> S : excepción
+    S -> M : fallarSincronizacion(idLocal,mensaje)
+    M -> DB : UPDATE estado='fallida',intentos++,ultimo_error
+    S --> C : excepción
+    C --> U : No afirma que exista copia local
+else Copia local guardada
+    ALM --> S : $rutaLocal
+    S -> M : registrarArchivo(idInforme,rutaLocal,sha256(PDF))
+    M -> DB : UPDATE informes_clinicos SET ruta_pdf=?,hash_pdf=?
+    S -> M : completarSincronizacion(idLocal,rutaLocal)
+    M -> DB : UPDATE sincronización SET estado='completada',ruta_remota=?,\nintentos++,fecha_completada=NOW()
+    S -> M : IntegracionModel::obtenerConfiguracion(idEstablecimiento)
+    M -> DB : SELECT configuración documental del establecimiento
+    DB --> M : configuración / null
+    M --> S : {proveedor,activo,configuracion_cifrada} / null
+    alt Sin Drive/OneDrive activo
+        S --> C : {estado:'local',ruta:$rutaLocal}
+        C --> U : Conservado localmente; cuenta no conectada
+    else Proveedor remoto activo
+        S -> M : crearSincronizacion(idInforme,idEstablecimiento,proveedor)
+        M -> DB : INSERT sincronización remota idempotente pendiente
+        S -> ALM : descifrar(configuracion)\nrenovarSiNecesario(tokens)\nguardarPdf(proveedor,tokens,...)
+        ALM -> DEST : Crea ruta y carga PDF por API
+        alt Envío completado
+            DEST --> ALM : $rutaRemota
+            ALM --> S : $rutaRemota
+            S -> M : completarSincronizacion(idSync,rutaRemota)\nregistrarEstado(establecimiento,true,mensaje)
+            M -> DB : UPDATE estados, ruta, intentos y fecha
+            S --> C : {estado:'completada',ruta:$rutaRemota}
+            C --> U : Sincronizado; copia local permanece
+        else Falla remota
+            DEST --> ALM : error
+            ALM --> S : excepción
+            S -> M : fallarSincronizacion(idSync,mensaje)\nregistrarEstado(establecimiento,false,mensaje)
+            M -> DB : UPDATE estado='fallida',intentos,ultimo_error
+            S --> C : {estado:'fallida',ruta:$rutaLocal}
+            C --> U : Copia local conservada; puede reintentar
+        end
+    end
+end
+
+== Reintento administrativo ==
+U -> C : POST IntegracionController.php?action=reintentar\n{id_establecimiento,id_sincronizacion}
+C -> C : Valida rol ADM y establecimiento administrado
+C -> M : obtenerSincronizacion(idSync,idEstablecimiento)
+M -> DB : SELECT sincronización + informe + análisis + paciente
+DB --> M : $sincronizacion / null
+alt No autorizada o inexistente
+    C --> U : JSON error 403/404
+else Autorizada
+    C -> C : Recupera análisis y regenera PDF
+    alt proveedor == 'local'
+        C -> ALM : Local::guardar(...)
+        C -> M : registrarArchivo()\ncompletarSincronizacion()
+    else proveedor remoto vigente
+        C -> S : guardar(...)
+    end
+    C --> U : JSON éxito o falla con causa
+end
+@enduml
+
+' ============================================================
+' RF-13: Registrar valoración médica
+' ============================================================
+@startuml RF13_RegistrarValoracionMedica
+title RF-13: Registrar valoración médica del resultado de IA [Diseño SAD]
+skinparam backgroundColor #FFFFFF
+skinparam sequenceArrowThickness 1.5
+skinparam roundcorner 5
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ParticipantBorderColor #000000
+skinparam ArrowColor #000000
+skinparam SequenceLifeLineBorderColor #888888
+
+actor "Médico oftalmólogo" as MED
+boundary "nuevoanalisis.php +\nmedico_analisis.js" as V
+control "AnalisisController.php\n::valorarResultado()" as C
+entity "InformeClinicoModel.php\n::guardarValoracion()" as M
+database "MySQL / MariaDB\n(analisis_retinales, valoraciones_ia)" as DB
+
+MED -> V : Selecciona Coincido / Discrepo / Evaluar después
+opt valoracion == 'discrepo'
+    V --> MED : Motivo obligatorio y comentario opcional
+end
+V -> C : POST ?action=valorar_resultado\n{id_analisis,valoracion,motivo,comentario}
+C -> C : validarSolicitudMedicaPost()\nvaloración permitida\nlimita motivo=255 y comentario=1000
+alt Valoración no permitida
+    C --> V : HTTP 422 {success:false,error}
+else Discrepo sin motivo
+    C --> V : HTTP 422 {success:false,error:'Indique el motivo'}
+else Solicitud válida
+    C -> M : guardarValoracion(idAnalisis,idMedico,valoracion,\nmotivo|null,comentario|null)
+    M -> DB : SELECT COUNT(*) FROM analisis_retinales\nWHERE id=:id_analisis AND id_medico=:id_medico
+    DB --> M : 0 / 1
+    alt Análisis ajeno o inexistente
+        M --> C : RuntimeException
+        C --> V : HTTP 403 {success:false,error}
+    else Análisis propio
+        M -> DB : INSERT valoraciones_ia\n(id_analisis,id_medico,valoracion,motivo,comentario)\nSELECT ... análisis autorizado\nON DUPLICATE KEY UPDATE valoración vigente
+        DB --> M : execute OK
+        M --> C : void
+        C --> V : {success:true}
+        V --> MED : "Valoración guardada. No altera la salida de la CNN"
+        note over M,DB
+          Las métricas cuentan solo 'coincido' y 'discrepo'.
+          'evaluar_despues' permanece sin evaluación efectiva.
+        end note
+    end
+end
 @enduml
